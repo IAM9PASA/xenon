@@ -71,7 +71,7 @@ xenon serve
 
 ```
 my-game/
-  default.project.json   every service mapped, Wally Packages + ServerPackages, $keepUnknowns
+  default.project.json   every service mapped, Wally Packages + ServerPackages ($keepUnknowns is for Rojo; Xenon always keeps Studio-only things)
   wally.toml             add packages here, then `wally install`
   rokit.toml             wally
   selene.toml, .gitignore, README.md
@@ -153,11 +153,17 @@ xenon init [folder]                     new game project from the template
 xenon serve [project.json] [--port N]   start syncing (default ./default.project.json, port 34872)
 xenon plugin                            install the Studio plugin
 xenon status [--port N]                 is xenon running on that port, and for which project folder
+xenon status --json                     same, as JSON for scripts: plugin connected, Auto, in_sync, last sync
+xenon status --wait [--timeout S]       wait until Studio has every file you saved (exit 1 on timeout)
+xenon sourcemap [--watch]               write sourcemap.json for luau-lsp (--output F, --include-non-scripts)
 xenon build                             (source checkout) build Xenon.rbxm + install the plugin
 xenon test                              (source checkout) run the tests
 xenon version                           print the version
 xenon help                              show this list
 ```
+
+For an AI or a build script: `xenon status --wait --json` before a playtest makes sure Studio already has the new code.
+Point luau-lsp at the sourcemap with `xenon sourcemap --watch` running next to `xenon serve`.
 
 ---
 

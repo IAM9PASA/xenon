@@ -2,7 +2,8 @@
 -- you called it from. the release exe (tools/bundle.luau + lune build) runs in your folder directly.
 --   xenon init [folder]                     new project from template/ (folder must be new or empty)
 --   xenon plugin                            install the studio plugin
---   xenon status [--port N]                 is a xenon server running on that port, and for which project
+--   xenon status [--port N] [--json] [--wait [--timeout S]]   server + studio sync state (scripts: --json / --wait)
+--   xenon sourcemap [project.json] [--output F] [--watch] [--include-non-scripts]   sourcemap.json for luau-lsp
 --   xenon serve [project.json] [--port N]   sync that project to studio (default: ./default.project.json, port 34872)
 --   xenon build                             build + install the studio plugin
 --   xenon test                              run the tests
@@ -13,6 +14,7 @@
 local fs = require("@lune/fs")
 local process = require("@lune/process")
 local net = require("@lune/net")
+local task = require("@lune/task")
 local serde = require("@lune/serde")
 
 local assets = require("./src/assets")
@@ -36,6 +38,10 @@ usage:
   xenon serve [project.json] [--port N]   start syncing (run it in your game folder)
   xenon plugin                            install the studio plugin
   xenon status [--port N]                 is a xenon server running on that port, for which project
+      --json                              machine-readable: server + plugin state (connected, auto, in_sync)
+      --wait [--timeout S]                wait until studio has every file change (exit 1 on timeout, default 30)
+  xenon sourcemap [project.json]          write sourcemap.json for luau-lsp (same mapping as serve)
+      --output F  --watch  --include-non-scripts
   xenon version                           print the version
 
 from a source checkout also:
@@ -126,27 +132,105 @@ local function init()
 	print(table.concat(lines, "\n"))
 end
 
+local function get_info(port: number, rescan: boolean?)
+	local asked, response = pcall(net.request, `http://localhost:{port}/info{rescan and "?rescan=1" or ""}`)
+	if not asked then
+		return nil, "none"
+	end
+	local decoded, info = pcall(serde.decode, "json", response.body)
+	if response.ok and decoded and type(info) == "table" and info.session then
+		return info
+	end
+	return nil, "other"
+end
+
 local function status()
-	local port = DEFAULT_PORT
-	if args[2] == "--port" or args[2] == "-p" then
-		port = tonumber(args[3]) or fail("--port needs a number")
-	elseif args[2] then
-		port = tonumber(args[2]) or fail("usage: xenon status [--port N]")
+	local port, as_json, wait, timeout = DEFAULT_PORT, false, false, 30
+	local i = 2
+	while i <= #args do
+		local value = args[i]
+		if value == "--port" or value == "-p" then
+			port = tonumber(args[i + 1]) or fail("--port needs a number")
+			i += 2
+		elseif value == "--json" then
+			as_json = true
+			i += 1
+		elseif value == "--wait" then
+			wait = true
+			i += 1
+		elseif value == "--timeout" then
+			timeout = tonumber(args[i + 1]) or fail("--timeout needs seconds")
+			i += 2
+		elseif tonumber(value) then
+			port = tonumber(value) :: number
+			i += 1
+		else
+			fail("usage: xenon status [--port N] [--json] [--wait [--timeout S]]")
+		end
 	end
 
-	local asked, response = pcall(net.request, `http://localhost:{port}/info`)
-	if asked then
-		local decoded, info = pcall(serde.decode, "json", response.body)
-		if response.ok and decoded and type(info) == "table" and info.session then
-			print(`[xenon] port {port}: xenon is running "{info.name}" ({info.scripts} scripts)`)
-			if info.folder then
-				print(`  folder: {info.folder}`)
+	if as_json or wait then
+		-- --wait: the server rescans first, so a file saved just before counts; then studio must reach that version
+		local info, why = get_info(port, wait)
+		local target = info and info.version
+		local deadline = os.clock() + timeout
+		while wait and info and not (info.plugin and info.plugin.in_sync and info.plugin.applied_version >= target) do
+			if os.clock() > deadline then
+				break
 			end
-			if info.placeIds and #info.placeIds > 0 then
-				print(`  places: {table.concat(info.placeIds, ", ")}`)
-			end
-			return
+			task.wait(0.25)
+			info, why = get_info(port)
 		end
+		local plugin = info and info.plugin or { connected = false }
+		local synced = info ~= nil and plugin.in_sync == true and (not wait or plugin.applied_version >= target)
+		if as_json then
+			print(serde.encode("json", {
+				port = port,
+				running = info ~= nil,
+				not_xenon = why == "other" or nil,
+				name = info and info.name,
+				folder = info and info.folder,
+				placeIds = info and info.placeIds,
+				scripts = info and info.scripts,
+				version = info and info.version,
+				session = info and info.session,
+				plugin = plugin,
+				in_sync = synced,
+				waited_for_version = wait and target or nil,
+			}))
+		elseif synced then
+			print(`[xenon] studio is in sync (version {info.version})`)
+		elseif not info then
+			print(`[xenon] no xenon server on port {port}`)
+		elseif not plugin.connected then
+			print("[xenon] the studio plugin is not connected")
+		else
+			print(`[xenon] studio is not in sync yet (pending review: {plugin.pending_review}, conflicts: {plugin.conflicts})`)
+		end
+		if not synced and (wait or not info) then
+			process.exit(1)
+		end
+		return
+	end
+
+	local info, why = get_info(port)
+	if info then
+		print(`[xenon] port {port}: xenon is running "{info.name}" ({info.scripts} scripts)`)
+		if info.folder then
+			print(`  folder: {info.folder}`)
+		end
+		if info.placeIds and #info.placeIds > 0 then
+			print(`  places: {table.concat(info.placeIds, ", ")}`)
+		end
+		local plugin = info.plugin or {}
+		if plugin.connected then
+			local auto = plugin.auto_accept and "Auto ON" or "Auto OFF"
+			print(`  studio: connected, {plugin.in_sync and "in sync" or "not in sync"}, {auto}, last sync {plugin.last_sync_at or "-"}`)
+		else
+			print("  studio: plugin not connected")
+		end
+		return
+	elseif why == "other" then
 		print(`[xenon] port {port} is used by something that is not xenon. pick another: xenon serve --port {port + 1}`)
 		process.exit(1)
 	end
@@ -162,6 +246,60 @@ local function status()
 	else
 		print(`[xenon] port {port} is used by another program (not xenon). pick another: xenon serve --port {port + 1}`)
 		process.exit(1)
+	end
+end
+
+local function write_sourcemap()
+	local project_arg, output, watch, include_non_scripts = nil, "sourcemap.json", false, false
+	local i = 2
+	while i <= #args do
+		local value = args[i]
+		if value == "--output" or value == "-o" then
+			output = args[i + 1] or fail("--output needs a path")
+			i += 2
+		elseif value == "--watch" then
+			watch = true
+			i += 1
+		elseif value == "--include-non-scripts" then
+			include_non_scripts = true
+			i += 1
+		else
+			project_arg = value
+			i += 1
+		end
+	end
+	local project_file = project_arg or "default.project.json"
+	if not is_absolute(project_file) then
+		project_file = caller_dir .. "/" .. project_file
+	end
+	if not is_absolute(output) then
+		output = caller_dir .. "/" .. output
+	end
+	if not fs.isFile(project_file) then
+		fail(`no project file at {project_file}`)
+	end
+
+	local sourcemap = require("./src/sourcemap")
+	local cache = {}
+	local last = nil
+	while true do
+		local ok, text = pcall(function()
+			return sourcemap.encode(sourcemap.build(project_file, include_non_scripts, cache))
+		end)
+		if not ok then
+			if not watch then
+				fail(`sourcemap failed: {text}`)
+			end
+			warn("[xenon] sourcemap failed: " .. tostring(text))
+		elseif text ~= last then
+			fs.writeFile(output, text)
+			last = text
+			print(`[xenon] wrote {output}`)
+		end
+		if not watch then
+			return
+		end
+		task.wait(1)
 	end
 end
 
@@ -190,6 +328,8 @@ if command == "init" then
 	init()
 elseif command == "serve" then
 	serve()
+elseif command == "sourcemap" then
+	write_sourcemap()
 elseif command == "status" then
 	status()
 elseif command == "plugin" then

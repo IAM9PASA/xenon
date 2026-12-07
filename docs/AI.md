@@ -1,6 +1,6 @@
 # Xenon — specification for AI assistants
 
-Machine-oriented reference. Every fact here matches the code in this repo (v0.3.0). When code and this file disagree, the code wins; update this file in the same change.
+Machine-oriented reference. Every fact here matches the code in this repo (current version: the `VERSION` constant in xenon.luau). When code and this file disagree, the code wins; update this file in the same change.
 
 ## 1. Identity
 
@@ -60,7 +60,11 @@ Studio plugin ── polls /changes every poll_seconds ──► plan (create/up
 
 ```
 xenon serve [project.json] [--port N | -p N]   default project: <XENON_CWD>/default.project.json, port 34872. Blocks; Ctrl+C stops.
-xenon status [--port N]                        GET /info on that port: xenon (name, folder, places) / other program / free. exit 1 when taken by non-xenon
+xenon status [--port N]                        GET /info on that port: xenon (name, folder, places, studio plugin state) / other program / free. exit 1 when taken by non-xenon
+xenon status --json                            one JSON object: { port, running, name, folder, placeIds, scripts, version, session, plugin, in_sync }. exit 1 when no server
+xenon status --wait [--timeout S]              GET /info?rescan=1 (counts files saved a moment ago), then polls until plugin.in_sync and plugin.applied_version >= that version. exit 1 on timeout (default 30 s). Combine with --json
+xenon sourcemap [project.json] [--output F] [--watch] [--include-non-scripts]
+                                               sourcemap.json for luau-lsp (rojo format: name, className, filePaths, children from the DataModel). Same mapping.snapshot as serve. Default output ./sourcemap.json, scripts + their containers only. --watch rewrites it (only when it changed) every 1 s
 xenon plugin                                   installs the plugin into Studio's Plugins folder (works from the release binary)
 xenon build                                    source checkout only: also writes Xenon.rbxm in the repo
 xenon test                                     runs tests/*_test.luau, exit 1 on failure
@@ -169,7 +173,7 @@ All responses are JSON. Errors: `{ "error": "..." }` with 400 / 404 / 500.
 
 | Method + path | Request | Response |
 | --- | --- | --- |
-| `GET /info` | — | `{ name, placeIds: number[], version: number, session: string, scripts: number }` |
+| `GET /info` | `?rescan=1` rescans first. Any request with `?plugin=1&applied=N&pending=0\|1&behind=0\|1&auto=0\|1&auto_apply=0\|1&conflicts=N&place=ID` (the plugin adds it to every poll) records the plugin state | `{ name, placeIds: number[], version: number, session: string, scripts: number, folder, plugin }`. plugin = `{ connected (poll within 5 s), seconds_since_poll, applied_version, pending_review, skipped_changes, auto_accept, auto_apply, conflicts, place_id, last_sync_at (ISO, when applied_version last moved), in_sync = connected and no review pending and no skipped review and applied_version >= version }` |
 | `GET /snapshot` | — | `{ version, session, roots: string[][], entries: PublicEntry[] }` (no sources/trees). PublicEntry has `data = true` for .json/.toml modules. |
 | `POST /sources` | `{ keys: string[] }` | `{ [key]: string (script source) or table (model tree) }` |
 | `POST /pull` | `{ dry: bool, items: [{ key, path, class, source?, has_children?, disabled? }] }` | `{ written: {key: file}, refused: {key: reason} }`. dry = decide only. Non-dry writes, then rescans. |

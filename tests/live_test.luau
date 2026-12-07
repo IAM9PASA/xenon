@@ -278,6 +278,22 @@ bright = tree.find(BRIGHT)
 check("restart: Folder upgraded to the package module", bright and bright.ClassName == "ModuleScript" and bright.Source:find("bright") ~= nil)
 check("restart: then live again", tick() == "ok")
 
+-- 7. plugin state for `xenon status`: the plugin reports it with every poll, /info answers it
+local function report(pending)
+	return call("GET", "/info", nil, { plugin = "1", applied = tostring(plugin.version), pending = pending and "1" or "0", auto = "1", conflicts = "0" })
+end
+local info = report(false)
+check("status: plugin connected", info.plugin and info.plugin.connected == true)
+check("status: in sync after a poll", info.plugin.in_sync == true and info.plugin.auto_accept == true)
+check("status: last sync time", type(info.plugin.last_sync_at) == "string")
+write("src/shared/hello.luau", "return 'saved just now'")
+info = call("GET", "/info", nil, { rescan = "1" })
+check("status: rescan=1 counts a file saved a moment ago", info.version > plugin.version and info.plugin.in_sync == false)
+poll()
+check("status: in sync again once the plugin applied it", report(false).plugin.in_sync == true)
+check("status: a pending review is not in sync", report(true).plugin.in_sync == false)
+report(false)
+
 -- 6. settled packages are reused between rescans; a file wally adds inside one still shows up
 local task = require("@lune/task")
 local mapping = require("../src/mapping")

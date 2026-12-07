@@ -28,6 +28,12 @@ jobs:
       - name: plugin builds
         run: HOME="$RUNNER_TEMP" lune run xenon.luau build
 
+      - name: sourcemap cli
+        run: |
+          lune run xenon.luau sourcemap template/default.project.json --output "$RUNNER_TEMP/sourcemap.json"
+          grep -q '"className":"DataModel"' "$RUNNER_TEMP/sourcemap.json"
+          grep -q 'main.server.luau' "$RUNNER_TEMP/sourcemap.json"
+
   # cost of one rescan (what `xenon serve` does every second); numbers only, never fails the run
   bench:
     strategy:

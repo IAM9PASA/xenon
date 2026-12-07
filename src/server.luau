@@ -14,6 +14,7 @@ local net = require("@lune/net")
 local serde = require("@lune/serde")
 local task = require("@lune/task")
 local process = require("@lune/process")
+local datetime = require("@lune/datetime")
 
 
 -- MODULES -------------------------
@@ -35,6 +36,8 @@ local version = 0
 local session = tostring(os.time()) .. "-" .. tostring(math.random(100000, 999999)) -- new id every server start
 local log = {} -- { version, kind, entry }
 local missing = {} -- key -> { entry, scans }: gone from disk, not reported yet
+local plugin_state = nil -- last state a connected plugin reported with its poll (see plugin_info)
+local PLUGIN_TIMEOUT = 5 -- seconds without a poll before the plugin counts as disconnected
 
 
 -- FUNCTIONS -------------------------
@@ -122,17 +125,74 @@ local function json(data, status: number?)
 	}
 end
 
+-- the plugin sends its state with every poll: plugin=1&applied=N&pending=0|1&behind=0|1&auto=0|1&...
+local function note_plugin(query)
+	if not query or query.plugin ~= "1" then
+		return
+	end
+	local applied = tonumber(query.applied) or 0
+	local previous = plugin_state
+	plugin_state = {
+		seen = os.time(),
+		applied = applied,
+		pending = query.pending == "1",
+		behind = query.behind == "1",
+		auto_accept = query.auto == "1",
+		auto_apply = query.auto_apply == "1",
+		conflicts = tonumber(query.conflicts) or 0,
+		place_id = tonumber(query.place),
+		last_sync_at = previous and previous.last_sync_at,
+	}
+	if not previous or applied ~= previous.applied then
+		plugin_state.last_sync_at = datetime.now():toIsoDate()
+	end
+end
+
+-- what `xenon status` shows about the studio side. in_sync: studio has every change up to `version`
+local function plugin_info()
+	local state = plugin_state
+	if not state then
+		return { connected = false }
+	end
+	local connected = os.time() - state.seen <= PLUGIN_TIMEOUT
+	return {
+		connected = connected,
+		seconds_since_poll = os.time() - state.seen,
+		applied_version = state.applied,
+		pending_review = state.pending,
+		skipped_changes = state.behind,
+		auto_accept = state.auto_accept,
+		auto_apply = state.auto_apply,
+		conflicts = state.conflicts,
+		place_id = state.place_id,
+		last_sync_at = state.last_sync_at,
+		in_sync = connected and not state.pending and not state.behind and state.applied >= version,
+	}
+end
+
 local function handle(request)
 	local path = request.path
+	note_plugin(request.query)
 
 	if path == "/info" then
+		if request.query and request.query.rescan == "1" then
+			rescan() -- a file saved a moment ago is counted before answering (xenon status --wait)
+		end
 		local scripts = 0
 		for _, entry in current do
 			if not entry.folder then
 				scripts += 1
 			end
 		end
-		return json({ name = project.name, placeIds = project.place_ids, version = version, session = session, scripts = scripts, folder = project.base_dir })
+		return json({
+			name = project.name,
+			placeIds = project.place_ids,
+			version = version,
+			session = session,
+			scripts = scripts,
+			folder = project.base_dir,
+			plugin = plugin_info(),
+		})
 	end
 
 	if path == "/snapshot" then
@@ -221,6 +281,7 @@ function server.init(project_file: string)
 	version = 0
 	log = {}
 	missing = {}
+	plugin_state = nil
 	session = tostring(os.time()) .. "-" .. tostring(math.random(100000, 999999))
 	current = index(mapping.snapshot(project, cache))
 end

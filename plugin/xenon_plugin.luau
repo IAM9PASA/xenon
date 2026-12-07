@@ -65,6 +65,9 @@ local connected = false
 local version = 0
 local known_hash = {} -- key -> hash studio had when xenon last synced it (conflict check)
 local pending = nil -- plan waiting for Apply
+local applied_version = 0 -- server version studio fully matches (nothing pending), reported to the server
+local last_conflicts = 0 -- conflicts left alone in the last plan
+local behind = false -- a review was cancelled: studio misses changes until the next full sync
 local session = nil -- id of the server run we synced with. changes when `xenon serve` restarts
 local project = nil -- { name, folder } of the project we connected to, so a restart into another project is caught
 local status_state = "off"
@@ -1028,11 +1031,20 @@ end
 -- auto-accept on: apply now. off: review when asked to. conflicts are never applied either way
 local function apply_or_review(plan, needs_review: boolean)
 	local count = #plan.create + #plan.update + #plan.remove
+	last_conflicts = #plan.conflicts
 	if needs_review and not settings.auto_accept and count > 0 then
 		show_review(plan)
 	elseif count == 0 or apply(plan) then
+		applied_version = version
 		show_in_sync(plan)
 	end
+end
+
+-- sent with every poll, so `xenon status` can tell scripts whether studio has the files yet
+local function state_query(): string
+	return `plugin=1&applied={applied_version}&pending={pending and 1 or 0}&behind={behind and 1 or 0}`
+		.. `&auto={settings.auto_accept and 1 or 0}&auto_apply={settings.auto_apply and 1 or 0}`
+		.. `&conflicts={last_conflicts}&place={game.PlaceId}`
 end
 
 local function paint_auto()
@@ -1071,6 +1083,7 @@ local function full_sync()
 	server_ok = true
 	set_live("live")
 	set_status("busy", "Comparing…", `Checking {#snapshot.entries} files against Studio.`)
+	behind = false
 	local plan = plan_for(snapshot.entries, false)
 	apply_or_review(plan, true) -- connect / resync always asks, unless auto-accept
 	return true
@@ -1134,7 +1147,7 @@ function poll_loop(my_id: number)
 			break
 		end
 
-		local result, err = request("GET", pending and "/info" or `/changes?since={version}`)
+		local result, err = request("GET", pending and `/info?{state_query()}` or `/changes?since={version}&{state_query()}`)
 		if not connected or loop_id ~= my_id then
 			break
 		end
@@ -1196,7 +1209,11 @@ function poll_loop(my_id: number)
 			local needs_review = #plan.conflicts > 0 or not settings.auto_apply or count > settings.auto_apply_limit
 			if count > 0 or #plan.conflicts > 0 then
 				apply_or_review(plan, needs_review)
+			elseif not pending then
+				applied_version = version
 			end
+		elseif not pending then
+			applied_version = version
 		end
 	end
 end
@@ -1356,6 +1373,7 @@ primary_button.MouseButton1Click:Connect(function()
 		refresh_buttons()
 		set_status("busy", "Applying…", "")
 		if apply(plan) then
+			applied_version = version
 			show_in_sync(plan)
 		end
 	elseif connected then
@@ -1372,6 +1390,7 @@ secondary_button.MouseButton1Click:Connect(function()
 		end
 		return
 	end
+	behind = behind or not pending.pull -- skipped sync changes: studio does not match the files
 	pending = nil
 	set_status("ok", "Skipped", "Those changes were not applied. New edits will still come in.")
 	clear_list()

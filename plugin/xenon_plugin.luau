@@ -66,8 +66,10 @@ local version = 0
 local known_hash = {} -- key -> hash studio had when xenon last synced it (conflict check)
 local pending = nil -- plan waiting for Apply
 local applied_version = 0 -- server version studio fully matches (nothing pending), reported to the server
-local last_conflicts = 0 -- conflicts left alone in the last plan
-local behind = false -- a review was cancelled: studio misses changes until the next full sync
+-- scripts where studio does not match disk, reported to the server (xenon status). keyed by entry key.
+-- a key clears when a later change to it applies or already matches, or on the next full sync
+local conflict_keys = {} -- edited in studio, left alone
+local skipped_keys = {} -- changes the user skipped in a review
 local session = nil -- id of the server run we synced with. changes when `xenon serve` restarts
 local project = nil -- { name, folder } of the project we connected to, so a restart into another project is caught
 local status_state = "off"
@@ -1029,22 +1031,48 @@ local function apply_pull(plan)
 end
 
 -- auto-accept on: apply now. off: review when asked to. conflicts are never applied either way
+local function each_change(plan, fn)
+	for _, list in { plan.create, plan.update, plan.remove } do
+		for _, entry in list do
+			fn(entry.key)
+		end
+	end
+end
+
+-- after a plan was applied: those scripts match disk now
+local function mark_applied(plan)
+	each_change(plan, function(key)
+		skipped_keys[key] = nil
+	end)
+	applied_version = version
+end
+
 local function apply_or_review(plan, needs_review: boolean)
 	local count = #plan.create + #plan.update + #plan.remove
-	last_conflicts = #plan.conflicts
+	for _, entry in plan.conflicts do
+		conflict_keys[entry.key] = true
+	end
 	if needs_review and not settings.auto_accept and count > 0 then
 		show_review(plan)
 	elseif count == 0 or apply(plan) then
-		applied_version = version
+		mark_applied(plan)
 		show_in_sync(plan)
 	end
 end
 
+local function count_keys(set): number
+	local n = 0
+	for _ in set do
+		n += 1
+	end
+	return n
+end
+
 -- sent with every poll, so `xenon status` can tell scripts whether studio has the files yet
 local function state_query(): string
-	return `plugin=1&applied={applied_version}&pending={pending and 1 or 0}&behind={behind and 1 or 0}`
+	return `plugin=1&applied={applied_version}&pending={pending and 1 or 0}&behind={next(skipped_keys) and 1 or 0}`
 		.. `&auto={settings.auto_accept and 1 or 0}&auto_apply={settings.auto_apply and 1 or 0}`
-		.. `&conflicts={last_conflicts}&place={game.PlaceId}`
+		.. `&conflicts={count_keys(conflict_keys)}&poll={settings.poll_seconds}&place={game.PlaceId}`
 end
 
 local function paint_auto()
@@ -1083,7 +1111,8 @@ local function full_sync()
 	server_ok = true
 	set_live("live")
 	set_status("busy", "Comparing…", `Checking {#snapshot.entries} files against Studio.`)
-	behind = false
+	table.clear(conflict_keys)
+	table.clear(skipped_keys)
 	local plan = plan_for(snapshot.entries, false)
 	apply_or_review(plan, true) -- connect / resync always asks, unless auto-accept
 	return true
@@ -1205,6 +1234,17 @@ function poll_loop(my_id: number)
 		if #entries + #removed > 0 then
 			local plan = plan_for(entries, true)
 			plan_removals(plan, removed)
+			-- a new change to a key replaces what we knew about it: matches now, or is in this plan
+			local changing = {}
+			each_change(plan, function(key)
+				changing[key] = true
+			end)
+			for _, key in order do
+				conflict_keys[key] = nil
+				if not changing[key] then
+					skipped_keys[key] = nil
+				end
+			end
 			local count = #plan.create + #plan.update + #plan.remove
 			local needs_review = #plan.conflicts > 0 or not settings.auto_apply or count > settings.auto_apply_limit
 			if count > 0 or #plan.conflicts > 0 then
@@ -1373,7 +1413,7 @@ primary_button.MouseButton1Click:Connect(function()
 		refresh_buttons()
 		set_status("busy", "Applying…", "")
 		if apply(plan) then
-			applied_version = version
+			mark_applied(plan)
 			show_in_sync(plan)
 		end
 	elseif connected then
@@ -1390,7 +1430,12 @@ secondary_button.MouseButton1Click:Connect(function()
 		end
 		return
 	end
-	behind = behind or not pending.pull -- skipped sync changes: studio does not match the files
+	if not pending.pull then
+		-- skipped sync changes: studio does not match those files until they change again or a full sync
+		each_change(pending, function(key)
+			skipped_keys[key] = true
+		end)
+	end
 	pending = nil
 	set_status("ok", "Skipped", "Those changes were not applied. New edits will still come in.")
 	clear_list()

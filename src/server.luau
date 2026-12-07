@@ -37,7 +37,12 @@ local session = tostring(os.time()) .. "-" .. tostring(math.random(100000, 99999
 local log = {} -- { version, kind, entry }
 local missing = {} -- key -> { entry, scans }: gone from disk, not reported yet
 local plugin_state = nil -- last state a connected plugin reported with its poll (see plugin_info)
-local PLUGIN_TIMEOUT = 5 -- seconds without a poll before the plugin counts as disconnected
+local PLUGIN_TIMEOUT = 10 -- seconds without a poll before the plugin counts as disconnected (plus 2x its poll interval)
+
+-- the plugin polls every `poll` seconds (setting, up to 10) and pauses polling while it applies a big sync
+local function plugin_timeout(poll: number?): number
+	return PLUGIN_TIMEOUT + 2 * math.clamp(poll or 0, 0, 60)
+end
 
 
 -- FUNCTIONS -------------------------
@@ -125,7 +130,7 @@ local function json(data, status: number?)
 	}
 end
 
--- the plugin sends its state with every poll: plugin=1&applied=N&pending=0|1&behind=0|1&auto=0|1&...
+-- the plugin sends its state with every poll: plugin=1&applied=N&pending=0|1&behind=0|1&auto=0|1&poll=S&...
 local function note_plugin(query)
 	if not query or query.plugin ~= "1" then
 		return
@@ -140,6 +145,7 @@ local function note_plugin(query)
 		auto_accept = query.auto == "1",
 		auto_apply = query.auto_apply == "1",
 		conflicts = tonumber(query.conflicts) or 0,
+		poll = tonumber(query.poll),
 		place_id = tonumber(query.place),
 		last_sync_at = previous and previous.last_sync_at,
 	}
@@ -154,7 +160,7 @@ local function plugin_info()
 	if not state then
 		return { connected = false }
 	end
-	local connected = os.time() - state.seen <= PLUGIN_TIMEOUT
+	local connected = os.time() - state.seen <= plugin_timeout(state.poll)
 	return {
 		connected = connected,
 		seconds_since_poll = os.time() - state.seen,
@@ -166,7 +172,8 @@ local function plugin_info()
 		conflicts = state.conflicts,
 		place_id = state.place_id,
 		last_sync_at = state.last_sync_at,
-		in_sync = connected and not state.pending and not state.behind and state.applied >= version,
+		-- conflicts / skipped changes: studio keeps something that differs from disk, so it does not match
+		in_sync = connected and not state.pending and not state.behind and state.conflicts == 0 and state.applied >= version,
 	}
 end
 
@@ -288,6 +295,7 @@ end
 
 server.rescan = rescan
 server.handle = handle
+server.plugin_timeout = plugin_timeout
 
 -- blocks forever: initial scan, http server, rescan loop
 function server.start(project_file: string, port: number)

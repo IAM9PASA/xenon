@@ -174,8 +174,13 @@ local function status()
 		local info, why = get_info(port, wait)
 		local target = info and info.version
 		local deadline = os.clock() + timeout
+		-- studio has reached the target but keeps conflicts / skipped changes: waiting longer will not help
+		local function stuck(p): boolean
+			return p.connected == true and not p.pending_review and (p.applied_version or 0) >= target
+				and ((p.conflicts or 0) > 0 or p.skipped_changes == true)
+		end
 		while wait and info and not (info.plugin and info.plugin.in_sync and info.plugin.applied_version >= target) do
-			if os.clock() > deadline then
+			if os.clock() > deadline or (info.plugin and stuck(info.plugin)) then
 				break
 			end
 			task.wait(0.25)
@@ -204,6 +209,10 @@ local function status()
 			print(`[xenon] no xenon server on port {port}`)
 		elseif not plugin.connected then
 			print("[xenon] the studio plugin is not connected")
+		elseif (plugin.conflicts or 0) > 0 then
+			print(`[xenon] studio kept {plugin.conflicts} script(s) edited in Studio (conflicts). resolve them, or press Connect again to compare everything`)
+		elseif plugin.skipped_changes then
+			print("[xenon] changes were skipped in Studio. press Connect again (or save those files again) to bring them in")
 		else
 			print(`[xenon] studio is not in sync yet (pending review: {plugin.pending_review}, conflicts: {plugin.conflicts})`)
 		end

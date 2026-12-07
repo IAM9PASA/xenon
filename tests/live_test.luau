@@ -292,6 +292,11 @@ check("status: rescan=1 counts a file saved a moment ago", info.version > plugin
 poll()
 check("status: in sync again once the plugin applied it", report(false).plugin.in_sync == true)
 check("status: a pending review is not in sync", report(true).plugin.in_sync == false)
+local with_conflict = call("GET", "/info", nil, { plugin = "1", applied = tostring(plugin.version), pending = "0", conflicts = "1" })
+check("status: conflicts left in studio are not in sync", with_conflict.plugin.in_sync == false and with_conflict.plugin.conflicts == 1)
+local skipped = call("GET", "/info", nil, { plugin = "1", applied = tostring(plugin.version), pending = "0", behind = "1", conflicts = "0" })
+check("status: skipped changes are not in sync", skipped.plugin.in_sync == false and skipped.plugin.skipped_changes == true)
+check("status: a slow poll interval does not read as disconnected", server.plugin_timeout(10) > 10 * 2 and server.plugin_timeout(nil) >= 5)
 report(false)
 
 -- 6. settled packages are reused between rescans; a file wally adds inside one still shows up

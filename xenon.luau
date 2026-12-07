@@ -22,7 +22,7 @@ local assets = require("./src/assets")
 
 -- VARIABLES -------------------------
 
-local VERSION = "0.9.7"
+local VERSION = "0.9.8"
 local DEFAULT_PORT = 34872
 
 local args = process.args

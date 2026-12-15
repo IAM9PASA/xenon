@@ -20,8 +20,9 @@ jobs:
       fail-fast: true
       matrix:
         include:
-          - { runner: ubuntu-latest, lune: linux-x86_64, targets: "windows-x86_64 linux-x86_64 linux-aarch64", smoke: linux-x86_64 }
-          - { runner: macos-latest, lune: macos-aarch64, targets: "macos-x86_64 macos-aarch64", smoke: macos-aarch64 }
+          # lune build cross-compiles, so linux builds every target (macos runners were not being
+          # assigned to this repo: the job sat queued 15 min and got cancelled)
+          - { runner: ubuntu-latest, lune: linux-x86_64, targets: "windows-x86_64 linux-x86_64 linux-aarch64 macos-x86_64 macos-aarch64", smoke: linux-x86_64 }
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4

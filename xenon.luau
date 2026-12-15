@@ -5,6 +5,7 @@
 --   xenon status [--port N] [--json] [--wait [--timeout S]]   server + studio sync state (scripts: --json / --wait)
 --   xenon sourcemap [project.json] [--output F] [--watch] [--include-non-scripts]   sourcemap.json for luau-lsp
 --   xenon serve [project.json] [--port N]   sync that project to studio (default: ./default.project.json, port 34872)
+--   xenon update [--check]                  newest xenon from github (through rokit) + its studio plugin
 --   xenon build                             build + install the studio plugin
 --   xenon test                              run the tests
 --   xenon version | help
@@ -42,6 +43,8 @@ usage:
       --wait [--timeout S]                wait until studio has every file change (exit 1 on timeout, default 30)
   xenon sourcemap [project.json]          write sourcemap.json for luau-lsp (same mapping as serve)
       --output F  --watch  --include-non-scripts
+  xenon update                            update xenon (rokit) and the studio plugin to the newest release
+      --check                             only say if a newer version exists (exit 1 when one does)
   xenon version                           print the version
 
 from a source checkout also:
@@ -331,6 +334,47 @@ local function run_tests()
 end
 
 
+local function run_update()
+	local check = table.find(args, "--check") ~= nil
+	local update = require("./src/update")
+	local ok = update.run({
+		version = VERSION,
+		cwd = caller_dir,
+		home = process.env.USERPROFILE or process.env.HOME,
+		bundled = assets.bundled == true,
+		check = check,
+		latest = function()
+			return update.latest(net)
+		end,
+		read = function(path)
+			local found, text = pcall(fs.readFile, path)
+			return found and text or nil
+		end,
+		write = fs.writeFile,
+		exec = function(program, exec_args)
+			-- rokit / the new xenon talk to the user directly; `version` is read back
+			local capture = exec_args[1] == "version"
+			local ran, result = pcall(process.exec, program, exec_args, {
+				cwd = caller_dir,
+				stdio = capture and "default" or "inherit",
+			})
+			if not ran then
+				print(`[xenon] could not run {program}: {result}`)
+				return { ok = false }
+			end
+			return { ok = result.ok, stdout = result.stdout }
+		end,
+		install_plugin = function()
+			require("./src/build")(false)
+		end,
+		print = print,
+	})
+	if not ok then
+		process.exit(1)
+	end
+end
+
+
 -- MAIN -------------------------
 
 if command == "init" then
@@ -341,6 +385,8 @@ elseif command == "sourcemap" then
 	write_sourcemap()
 elseif command == "status" then
 	status()
+elseif command == "update" then
+	run_update()
 elseif command == "plugin" then
 	require("./src/build")(false)
 elseif command == "build" or command == "test" then

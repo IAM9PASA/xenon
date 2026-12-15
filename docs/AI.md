@@ -66,6 +66,7 @@ xenon status --wait [--timeout S]              GET /info?rescan=1 (counts files 
 xenon sourcemap [project.json] [--output F] [--watch] [--include-non-scripts]
                                                sourcemap.json for luau-lsp (rojo format: name, className, filePaths, children from the DataModel). Same mapping.snapshot as serve. Default output ./sourcemap.json, scripts + their containers only. --watch rewrites it (only when it changed) every 1 s
 xenon plugin                                   installs the plugin into Studio's Plugins folder (works from the release binary)
+xenon update [--check]                         src/update.luau. GET api.github.com releases/latest; if newer: rewrites the xenon line in every rokit.toml / aftman.toml on rokit's search path (cwd and up, then ~/.rokit, ~/.aftman), runs `rokit install` (manifests restored if it fails), checks `xenon version` is the new one, then runs the NEW `xenon plugin`. Up to date: reinstalls this plugin. --check: report only, exit 1 when newer exists. Source checkout: prints git pull + install.sh instead
 xenon build                                    source checkout only: also writes Xenon.rbxm in the repo
 xenon test                                     runs tests/*_test.luau, exit 1 on failure
 xenon version | --version | -v                 prints "xenon <VERSION>" (VERSION constant in xenon.luau)

@@ -102,4 +102,4 @@ jobs:
             --target "$GITHUB_SHA" \
             --repo "$GITHUB_REPOSITORY" \
             --title "xenon $TAG" \
-            --notes "Install: \`rokit add IAM9PASA/xenon\` then \`xenon plugin\` (installs the Studio plugin). Or drag Xenon.rbxm into your Plugins folder."
+            --notes "Install: \`rokit add --global IAM9PASA/xenon\` then \`xenon plugin\` (installs the Studio plugin). Update an installed xenon: \`xenon update\`. Or drag Xenon.rbxm into your Plugins folder."

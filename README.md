@@ -41,7 +41,7 @@ xenon plugin
 ```
 
 `xenon plugin` installs the Studio plugin (restart Studio after). Check: `xenon version`.
-Update later: `rokit update --global xenon`, then `xenon plugin` again.
+Update later: `xenon update` (new xenon through rokit + the new Studio plugin, then restart Studio). `xenon update --check` only tells you if there is one.
 
 Pin it per project instead (so the whole team uses one version): run `rokit add IAM9PASA/xenon` in the game folder.
 Each [release](https://github.com/IAM9PASA/xenon/releases) also has `Xenon.rbxm` if you'd rather drop the plugin into Studio's Plugins folder yourself.
@@ -152,6 +152,7 @@ Click **Settings** in the plugin. Saved per user, take effect right away.
 xenon init [folder]                     new game project from the template
 xenon serve [project.json] [--port N]   start syncing (default ./default.project.json, port 34872)
 xenon plugin                            install the Studio plugin
+xenon update [--check]                  update xenon (rokit) + the Studio plugin to the newest release
 xenon status [--port N]                 is xenon running on that port, and for which project folder
 xenon status --json                     same, as JSON for scripts: plugin connected, Auto, in_sync, last sync
 xenon status --wait [--timeout S]       wait until Studio has every file you saved (exit 1 on timeout)

@@ -29,7 +29,7 @@ jobs:
       - name: install lune
         run: |
           curl -sSLf -o lune.zip "https://github.com/lune-org/lune/releases/download/v${LUNE_VERSION}/lune-${LUNE_VERSION}-${{ matrix.lune }}.zip"
-          unzip -q lune.zip -d "$HOME/lune-bin"
+          unzip -q lune.zip -d "$HOME/lune-bin" 2>/dev/null || 7z x -y -bd -o"$HOME/lune-bin" lune.zip >/dev/null  # windows runners have 7z, not unzip
           chmod +x "$HOME/lune-bin/lune"
           echo "$HOME/lune-bin" >> "$GITHUB_PATH"
 

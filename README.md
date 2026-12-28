@@ -14,6 +14,10 @@ Built because Argon wanted to delete 1,386 Studio-only things (UI, models) from 
 - Works with **Wally** packages, `.rbxm` models, `.json` / `.toml` data, `.txt`
 - Locked to your place, so it can't sync into the wrong game
 
+- **Team mode** (off by default): everyone in one Team Create place, scripts changed in Studio reach every member's files
+
+Documentation in English and Thai (ภาษาไทย): `website/`, published at https://iam9pasa.github.io/xenon/
+
 ---
 
 ## Quick start
@@ -127,6 +131,20 @@ It only writes scripts. It never deletes, renames or moves a file, never overwri
 New scripts are written where their parent is on disk, or inside plain Folders (those folders are created, e.g. `ServerScriptService/services/`). Scripts inside models, tools, UI or Wally packages are skipped and counted.
 A script with child scripts becomes `Name/init.server.luau` with the children inside. Disabled scripts get a `.meta.json`.
 
+### Team mode (two-way sync)
+
+For a team in one Team Create place. Everyone runs their own `xenon serve`, turns on **Team mode** in the plugin's Settings and presses **Connect**. Then scripts added, edited or deleted in Studio reach everyone's files by themselves, and file changes reach Studio.
+
+- First connect to a place: the place wins, you see the list first
+- Changed in Studio **and** in your file: nothing is touched, click the `CONFLICT` row and pick **Use Studio** or **Use my file**
+- Files that go away or lose a conflict are in `.xenon/trash/<date>/` (git ignores `.xenon`)
+- More than 10 scripts deleted in Studio at once: asked first
+- Not written to files: scripts inside models / UI, Wally packages, `.json` / `.toml`
+- One person commits; the others don't pull or switch branches while connected
+- Drafts Mode must be off in Studio (File → Experience Settings, off by default)
+
+Full guide: `website/guide/team.md` (`website/th/guide/team.md` in Thai).
+
 ### Settings
 
 Click **Settings** in the plugin. Saved per user, take effect right away.
@@ -134,6 +152,8 @@ Click **Settings** in the plugin. Saved per user, take effect right away.
 | Setting | Default | What it does |
 | --- | --- | --- |
 | On Connect, take data from | Server | **Server** = files on disk go into Studio (the normal Apply review). **Studio** = Connect opens the Pull review instead, so Studio scripts are written to disk (Write to disk). After that, live sync works as usual. Files that only exist on disk are not pushed into Studio on a Studio-mode Connect |
+| Team mode (two-way sync) | Off | See above. Switching it disconnects |
+| Team: ask above this many deletes | `10` | More files than this deleted in Studio at once wait for Apply, also with Auto on |
 | Auto-accept (never ask) | Off | On = every change goes in without Apply, also on Connect. Same as the **Auto** button. Conflicts are still left alone |
 | Server port | `34872` | Must match `xenon serve --port` |
 | Apply small changes automatically | On | Off = every change waits for Apply |
@@ -205,6 +225,8 @@ Xenon follows each package's own `default.project.json`, so `require(ReplicatedS
 
 ## Safety rules
 
+(Normal mode. Team mode also changes your files, see above.)
+
 1. **Deletes only what you deleted.** A script is removed only when its file is deleted while connected, Studio still has exactly the disk version, and it has no children. Connect / full sync never deletes, models are never deleted, and a folder only when it's empty (anything Studio-only inside keeps it). A file must stay gone for ~5 s first (so `wally install` refilling Packages/ is not a delete). Uninstalling a Wally package removes it from `_Index` the same way
 2. **Only sends real changes.** Both sides compare a checksum of the code.
 3. **Shows first.** First connect and big batches wait for Apply.
@@ -247,6 +269,7 @@ xenon build     # rebuild the plugin after editing plugin/xenon_plugin.luau
 | `src/checksum.luau` | same hash on server and plugin |
 | `src/diff.luau` | line diff for the review page (Myers) |
 | `src/pull.luau` | Studio → disk rules: where a pulled script goes, what is refused |
+| `src/team.luau` | Team mode on the server: writes, trash, `.xenon/team.json` |
 | `src/server.luau` | watches files, HTTP API on localhost |
 | `src/build.luau` | packs the plugin into `Xenon.rbxm` |
 | `src/init_project.luau` | `xenon init`: copies `template/` |
@@ -257,7 +280,9 @@ xenon build     # rebuild the plugin after editing plugin/xenon_plugin.luau
 | `.github/workflows/release.yml` | tag `vX.Y.Z` -> tests, binaries for windows / mac / linux, GitHub release |
 | `plugin/xenon_plugin.luau` | the Studio side: UI, settings, connect, poll |
 | `plugin/tree.luau` | the Studio tree without UI: plan, apply, Folder ↔ script swaps, removals (tested in Lune) |
-| `tests/` | `mapping_test.luau`, `wally_test.luau`, `diff_test.luau`, `pull_test.luau`, `init_test.luau`, `live_test.luau` (server + plugin tree end to end) |
+| `plugin/team.luau` | Team mode without UI: scan, three-way plan, run (tested with 3 simulated machines) |
+| `website/` | the docs site (VitePress, English + Thai), `.github/workflows/docs.yml` publishes it |
+| `tests/` | `team_test.luau` (team mode, 3 machines in one place), `plugin_test.luau` (the whole plugin on a fake Studio), `mapping_test.luau`, `wally_test.luau`, `diff_test.luau`, `pull_test.luau`, `init_test.luau`, `live_test.luau` (server + plugin tree end to end) |
 | `docs/AI.md` | full spec for AI assistants |
 
 Stack: Luau everywhere. Server on [Lune](https://lune-org.github.io/docs) (Rust-based Luau runtime), Studio plugin in Luau, no other dependencies.

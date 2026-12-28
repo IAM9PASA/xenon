@@ -4,7 +4,7 @@ Machine-oriented reference. Every fact here matches the code in this repo (curre
 
 ## 1. Identity
 
-- **What:** one-way file sync for Roblox, disk → Roblox Studio, for projects laid out like Rojo / Argon (`default.project.json` + `src/`).
+- **What:** file sync for Roblox, disk → Roblox Studio (one-way; opt-in Team mode is two-way for scripts), for projects laid out like Rojo / Argon (`default.project.json` + `src/`).
 - **Parts:** a CLI + HTTP server on the developer's PC (Luau on Lune) and a Studio plugin (Luau).
 - **Language:** Luau only. Runtime for the CLI/server: Lune 0.10.4 (pinned in `rokit.toml`). No other dependencies.
 - **Repo:** `IAM9PASA/xenon` (private). Local path: `D:/coding/roblox work/tools/xenon`.
@@ -25,6 +25,7 @@ Machine-oriented reference. Every fact here matches the code in this repo (curre
 | I13 | Rescan cost (server rescans every second): one `readDir` + one `metadata` per entry (`list_dir`), init/meta/project files looked up in that listing, json decoded once per change. A wally package (folder right under `_Index`) is reused between rescans while every folder in it keeps its stamp; it is rescanned in full when a folder stamp changes, when it changed within `mapping.SETTLE_MS` (2 s), and on every `mapping.FULL_EVERY`-th (30th) rescan. Measure with `lune run tools/bench.luau` (CI prints it for linux + windows). |
 | I8 | The server has no endpoint that requests deletion. File removals are reported as `kind = "remove"` changes; the plugin decides under I1. |
 | I10 | Pull (Studio → disk) writes only `.luau` script files and `.meta.json` for disabled new scripts. It MUST NOT delete, rename or move files, MUST NOT overwrite when creating (any `Name.*` or `Name/` taken → refuse), MUST NOT write outside `project.base_dir`, inside a folder with `default.project.json` or `_Index` (Wally), or to entries with `data = true` (.json/.toml). New files only under a folder that exists on disk (`entry.dir` or a root dir), or with `item.folder_parents` (plugin saw every missing parent is a plain `Folder`, not `_Index`): then `make_parents` creates those folders, but MUST refuse a level that is a project root (mapped, not on disk: run wally install), a script file entry, `_Index`, a bad name, or a taken `Name.*`. Every non-dry pull is followed by `rescan()`. |
+| I14 | Team mode (`team_mode`, default off) replaces I1–I4, I8 and I10 for that connection; I5, I6, I7 still hold. It MUST: never touch a script whose disk and Studio state both differ from the base (conflict, user picks); check the state it planned against right before every write (`expect` hash on the server, compare-and-swap in `UpdateSourceAsync`); move files to `.xenon/trash`, never delete them; copy a file to the trash before overwriting it when its content was not written by Team mode (`state.wrote`); copy Studio's version there when the user picks the file; wait for Apply when more than `team_ask_deletes` files would go, even with `auto_accept`; never write entries with `locked` (Wally, nested project, .json/.toml). With no base for this place (first connect, other place, place id 0) nothing is deleted on either side: the place wins for scripts that exist on both sides (after Apply), files that are only on disk are conflicts. |
 | I9 | Never store secrets (API keys) in the repo. Asphalt reads `ASPHALT_API_KEY` from the environment. |
 
 ## 3. Architecture
@@ -50,9 +51,13 @@ Studio plugin ── polls /changes every poll_seconds ──► plan (create/up
 | `src/model.luau` | `from_rbxm`, `from_model_json`, `from_text`, `from_instances` → instance trees (section 6); `data_module(contents, "json"|"toml")` → Luau source. |
 | `src/checksum.luau` | `checksum(source) -> "<length> <hash>"`. CRLF → LF first. Rolling hash `h = (h*31 + byte) % 1000000007`. Same code runs in the plugin. |
 | `src/pull.luau` | `pull.run(project, current, items, dry) -> { written = {key -> file}, refused = {key -> reason} }`. All Studio → disk rules (I10). Tested in `tests/pull_test.luau`. |
+| `src/team.luau` | Team mode, server side: `load/save/open` (`.xenon/team.json`: `{ place, base, wrote }`), `run` (trash, writes through `pull.run`, class changes, `Name.luau` → `Name/init.luau` when a child arrives, `.meta.json` Disabled / RunContext), `backup`, `locked`. |
+| `plugin/team.luau` | Team mode without UI, injected deps. `sync:open/changes/scan/plan/run/choose/hold/needs_review`. Section 8. |
 | `src/diff.luau` | `diff.lines(old, new)` Myers line diff (common prefix/suffix trimmed, > 1000 edits → shown as full replace), `diff.fold(edits, context)`, `diff.count(edits)`. Pure Luau, used by the plugin's diff page, tested in `tests/diff_test.luau`. |
-| `src/build.luau` | Packs `plugin/xenon_plugin.luau` (Script "Xenon") + `src/checksum.luau` and `src/diff.luau` (child ModuleScripts "checksum", "diff") into `Xenon.rbxm`, copies it to `%LOCALAPPDATA%/Roblox/Plugins/`. |
+| `src/build.luau` | Packs `plugin/xenon_plugin.luau` (Script "Xenon") + `src/checksum.luau` and `src/diff.luau` (child ModuleScripts "checksum", "diff", "tree", "team") into `Xenon.rbxm`, copies it to `%LOCALAPPDATA%/Roblox/Plugins/`. |
 | `plugin/xenon_plugin.luau` | Studio side: UI (main, settings and diff pages, Live indicator), HTTP client, plan, apply, model builder, live poll. |
+| `tests/team_test.luau`, `tests/plugin_test.luau` | Three machines (own server copy + folder) sharing one DataModel; the whole plugin script on a fake Studio, clicking its buttons. |
+| `website/` | Docs site (VitePress, English + Thai, every page in both). `docs.yml` builds it, publishes from `main`. Update it when user-visible behaviour changes. |
 | `tests/mapping_test.luau`, `tests/wally_test.luau` | Plain Lune scripts; print `all ... tests passed` or error. Run via `xenon test`. |
 | `assets/` | Original logo (SVG + PNG), `render_logo.js`. `asphalt.toml` uploads the PNGs as user 1316704411. |
 
@@ -79,7 +84,7 @@ Errors exit with code 1 and a `[xenon] ...` message (e.g. missing project file).
 
 - `xenon init [folder]` → `src/init_project.luau(template_dir, target, name)`: copies `template/` recursively, replaces `{{name}}` (folder name) and `{{package}}` (lowercase, dashes) in every file, renames `gitignore.txt` → `.gitignore`. MUST refuse a target that is a file or a non-empty folder (never overwrites). Tested in `tests/init_test.luau` (also maps the result).
 - Release binary: `tools/bundle.luau` wraps every `src/*.luau` module + `xenon.luau` as functions in `dist/xenon.luau` with a tiny `require` shim (`@lune/*` goes to the real require), and replaces `src/assets.luau` with a generated module holding the plugin sources and every template file. `lune build` turns that into a standalone exe. `assets.bundled` is true there; `build` and `test` refuse. Anything new that reads a shipped file MUST go through `src/assets.luau`, never `fs` on a repo path, or the binary breaks.
-- `.github/workflows/release.yml`: on tag `vX.Y.Z` (must equal `VERSION`), tests, cross-builds 5 targets (mac built on a mac runner; lune's own signature stays valid, codesign is not needed and fails on the appended payload), smoke-tests linux + mac binaries (`version`, `init`), publishes `xenon-<ver>-<target>.zip` + `Xenon.rbxm`. Installed with `rokit add IAM9PASA/xenon`.
+- `.github/workflows/release.yml`: on tag `vX.Y.Z` (must equal `VERSION`), tests, cross-builds 5 targets on one linux runner (lune's own mac signature stays valid, codesign is not needed and fails on the appended payload), smoke-tests the linux binary (`version`, `init`), publishes `xenon-<ver>-<target>.zip` + `Xenon.rbxm`. Installed with `rokit add IAM9PASA/xenon`.
 - `install.ps1` / `install.sh` (source checkout): check rokit → `rokit install --no-trust-check` (lune) → add `bin/` to user PATH (Windows user env var / shell profile line) → `xenon build` → `xenon version`. Idempotent; no other system changes.
 - `src/build.luau` plugin folder: `%LOCALAPPDATA%/Roblox/Plugins` on Windows, `~/Documents/Roblox/Plugins` otherwise.
 
@@ -178,10 +183,12 @@ All responses are JSON. Errors: `{ "error": "..." }` with 400 / 404 / 500.
 | `GET /snapshot` | — | `{ version, session, roots: string[][], entries: PublicEntry[] }` (no sources/trees). PublicEntry has `data = true` for .json/.toml modules. |
 | `POST /sources` | `{ keys: string[] }` | `{ [key]: string (script source) or table (model tree) }` |
 | `POST /pull` | `{ dry: bool, items: [{ key, path, class, source?, has_children?, disabled? }] }` | `{ written: {key: file}, refused: {key: reason} }`. dry = decide only. Non-dry writes, then rescans. |
+| `POST /team` | `{ place, open: true }`, or `{ place, base?: {key: sig \| false}, backup?: [{key, source}], trash?: [{key, expect}], write?: [pull item + {hash, expect?, sig, run_context?}] }` | open → `{ base }` (emptied when `place` is 0 or not the stored one). Else `{ written, trashed, refused }`; a key in none of them changed on disk since `expect`, plan it again. Rescans before and after; a trashed file is reported as `remove` at once. 409 when the place was not opened. |
 | `GET /changes?since=N` | — | `{ version, session, changes: Change[] }` or `{ version, session, resync: true, changes: [] }` when N is older than the log **or newer than `version`** (server restarted) |
 
 ```lua
-PublicEntry = { key, path, class, hash?, disabled?, folder?, model? (true), source? , tree? }
+PublicEntry = { key, path, class, hash?, disabled?, folder?, model? (true), source? , tree?, locked? }
+-- locked: team mode may not write this file (Wally, nested project, .json / .toml, a $path straight at a file)
 -- source / tree only inside /changes items (kind ~= "remove")
 Change = { version: number, kind: "create" | "update" | "remove", entry: PublicEntry }
 ```
@@ -208,6 +215,14 @@ Change = { version: number, kind: "create" | "update" | "remove", entry: PublicE
 
 **poll_loop():** every `poll_seconds` one request: `/info` while a plan waits for Apply (heartbeat only), else `/changes`. Request fails → Live indicator "Reconnecting…" (once). Server back after a drop, `session` changed, or `resync` → `full_sync` (replaces a pending plan). While pending nothing else happens. `remove` changes → `plan_removals` (I1), others → `plan_for(live = true)` → review if conflicts / auto_apply off / count > auto_apply_limit, else apply directly.
 
+**Team mode** (`plugin/team.luau`; `team_sync` is set while such a connection is open; `full_sync()` → `team_open()`, `poll_loop` → `team_tick()`):
+- State per script is a text `class|hash|on/off|RunContext` (modules: `class|hash`). `base` = state when disk and Studio last matched, saved per machine in `.xenon/team.json`.
+- `scan(now)`: reads every script under the services (tracked with `DescendantAdded`, not by walking the place). A script counts after 1.5 s without a change (`SETTLE`), as deleted after 3 s away (`GONE`).
+- `plan(now)`: disk == Studio → new base. Only Studio differs from base → `to_disk` / `trash`. Only disk differs → `to_studio` / `remove` (while not connected: a missing file is a conflict instead). Both → conflict, stays in `held` until one side returns to the base, both match, or `choose`. Things that can't be done sit in `refused` until either side changes. New Studio scripts need parents that are on disk or plain Folders, else they count as `studio_only`. Two scripts with one path are skipped.
+- Models: created once; one that was in Studio before (`base = "model"`) and is gone is not created again. Folders are not synced on their own.
+- `run(plan)`: files first, then Studio in one recording. A removed script with children becomes a Folder. Review Apply → `team.limit(fresh plan, shown plan)`, so only what was shown and is unchanged runs. Cancel → `hold` (rows to choose from).
+- Echo: another machine's write shows up as disk == Studio, so nothing is sent back.
+
 **UI states** (dot color / big line): off grey "Not connected"; busy blue "Connecting…" "Comparing…" "Applying…"; ok green "In sync" / "Skipped"; review yellow "N changes ready"; error red "Server not running" / "Lost the server" / "Wrong place" / "Apply failed". Primary button: Connect → Apply (with Cancel) → Disconnect.
 
 **start_pull():** `GET /snapshot` → every LuaSourceContainer under the root instances (first of duplicate keys only) → existing entry: skip if folder/model/data/same hash, skip if `known_hash` equals Studio (file is newer), conflict if Studio and file both changed since `known_hash`; new: keep only if parent key is a root, an entry (not model) or another new script (sets `has_children`), or every missing parent is a plain `Folder` up to a root / disk folder (sets `folder_parents`), else counted Studio-only. Items keep `instance` locally; `strip_instances` drops it before any POST → `POST /pull dry` → plan `{update = TO DISK, create = NEW FILE, conflicts, skip = refused with reason, pull = true}` → review (button "Write to disk"). **apply_pull():** re-reads `Source` now, sorted by depth, batches of 80 → `POST /pull` → `known_hash[key] = checksum(source)` for written ones. Diff page for pull rows is file (old) → Studio (new).
@@ -222,6 +237,8 @@ Stored with `plugin:SetSetting("xenon_settings", table)`. Defined in `SETTING_LI
 
 | key | kind | default | range / meaning |
 | --- | --- | --- | --- |
+| `team_mode` | bool | false | two-way script sync (I14). Switching disconnects |
+| `team_ask_deletes` | number | 10 | 0-5000, more files to the trash at once wait for Apply |
 | `port` | number | 34872 | 1-65535, must match `xenon serve --port` |
 | `auto_apply` | bool | true | apply small live batches without asking |
 | `auto_apply_limit` | number | 20 | 1-5000, larger live batches wait for Apply |
@@ -237,7 +254,7 @@ Stored with `plugin:SetSetting("xenon_settings", table)`. Defined in `SETTING_LI
 - **New file type:** add the suffix in `other_kind()` (`src/mapping.luau`), produce either a script entry (`push_script` with a `source_override`) or a model entry (`push_model` + a `model.from_*` builder). Add cases to `tests/wally_test.luau`. Update section 5 and the README table.
 - **New value type in models:** add to `encode()` in `src/model.luau` and `decode()` in the plugin, same tag string. Update section 6.
 - **New setting:** add one row to `SETTING_LIST` in the plugin; read it as `settings.<key>`. The settings page builds itself. Update section 9 and the README.
-- **New endpoint:** add a branch in `handle()` in `src/server.luau`. Must not request deletions (I8). Update section 7.
+- **New endpoint:** add a branch in `handle()` in `src/server.luau`. Must not request deletions (I8; Team mode: trash only, I14). Update section 7.
 - **New CLI command:** add a branch in `xenon.luau` MAIN and to `HELP`. Update section 4.
 - After any plugin change: `xenon build`, restart Studio. After any change: `xenon test`.
 
@@ -250,7 +267,8 @@ Stored with `plugin:SetSetting("xenon_settings", table)`. Defined in `SETTING_LI
 
 ## 12. Known limits / not implemented
 
-- Pull is scripts only (no models / UI / properties), user-triggered, no automatic two-way sync. No model deletes, folders only when empty (I1/I8). Files deleted while the server was down are not detected (full sync never deletes).
+- Pull is scripts only (no models / UI / properties), user-triggered. Two-way sync only in Team mode. No model deletes, folders only when empty (I1/I8). Files deleted while the server was down are not detected (full sync never deletes).
+- Team mode has not been tried in a real Team Create session (only simulated). Two disk edits of one file within about a second on two machines: the later write wins in Studio, the other is in that machine's trash. With Drafts Mode on, script edits do not reach the others. Teammates' Wally packages, .json / .toml and models do not reach your files.
 - Detection latency up to ~1.5 s (1 s server rescan + poll). Long-polling is the planned fix.
 - `.md`, `.csv`, `.png` and other files are ignored. Terrain, unions (CSG) and binary data in models are not supported (same as Argon).
 - Studio MCP `execute_luau` cannot reach localhost (Assistant HTTP allowlist), so the plugin can't be driven from MCP; test plugin logic by copying functions into an `execute_luau` call.

@@ -1,0 +1,15 @@
+{
+  "name": "xenon-docs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vitepress dev",
+    "build": "vitepress build",
+    "preview": "vitepress preview"
+  },
+  "devDependencies": {
+    "@fontsource/noto-sans-thai": "^6.0.0",
+    "mermaid": "^11.17.2",
+    "vitepress": "^1.6.4"
+  }
+}

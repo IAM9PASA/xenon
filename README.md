@@ -178,6 +178,8 @@ Opens a place in [Rustudio](https://github.com/rustudio-org/rustudio) (an unoffi
 cd my-game
 xenon studio                     the .rbxl next to default.project.json (or: xenon studio copy.rbxl)
 xenon studio --view              also draws it, so screenshots work. needs far more memory
+xenon studio --plugin tool.rbxm  loads that plugin too (repeat for more)
+xenon studio --plugins           loads every plugin Roblox Studio has on this computer
 xenon studio --list              what is open
 xenon studio --stop <pid|all>    close (does not save)
 ```
@@ -187,6 +189,8 @@ xenon studio --stop <pid|all>    close (does not save)
 3. Several places open? The AI picks one with `rustudio_use_window`
 
 - **Use a copy of your place.** Rustudio is young, and the AI's `save_place` can write over the file
+- **It opens step by step**: the first run downloads Studio's own files (about 60 MB) before anything else, and places open one at a time, also from several terminals. If Rustudio crashes while opening, Xenon shows the crash report and tries once more without the other plugins (and with the lowest graphics for `--view`)
+- Only Xenon is loaded unless you ask for more. Not every plugin works in Rustudio: add them one by one with `--plugin` to find the one that breaks. Their saved settings from Roblox Studio are not carried over
 - Files on disk go in without asking (nobody is there to press Apply). Scripts edited inside Rustudio are still left alone as conflicts
 - Edits the AI makes inside the place (UI, parts) live in memory until it calls `save_place`
 - On Windows, Ctrl+C stops only the sync. Close the place with `xenon studio --stop`

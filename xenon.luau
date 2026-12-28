@@ -46,6 +46,8 @@ usage:
       --output F  --watch  --include-non-scripts
   xenon studio [place.rbxl]               open a place in Rustudio without a window, synced, for an AI (MCP)
       --view                              draw it too, so screenshots work (needs far more memory)
+      --plugin FILE                       load this plugin too (repeat for more)
+      --plugins                           load every plugin Roblox Studio has on this computer
       --project F  --port N  --rustudio PATH
       --list | --stop <pid|all>           places opened this way (closing does not save)
   xenon update                            update xenon (rokit) and the studio plugin to the newest release
@@ -98,6 +100,7 @@ end
 local function open_studio()
 	local studio = require("./src/studio")
 	local place, project_file, port, view, rustudio_path = nil, nil, nil, false, nil
+	local plugins = {}
 	local i = 2
 	while i <= #args do
 		local value = args[i]
@@ -112,6 +115,19 @@ local function open_studio()
 		elseif value == "--view" then
 			view = true
 			i += 1
+		elseif value == "--plugins" then
+			for _, plugin in studio.roblox_plugins(studio.roblox_dir()) do
+				table.insert(plugins, plugin)
+			end
+			i += 1
+		elseif value == "--plugin" then
+			local file = args[i + 1] or fail("--plugin needs a plugin file (.rbxm, .rbxmx, .lua, .luau)")
+			file = is_absolute(file) and file or (caller_dir .. "/" .. file)
+			if not fs.isFile(file) then
+				fail(`no plugin file at {file}`)
+			end
+			table.insert(plugins, file)
+			i += 2
 		elseif value == "--port" or value == "-p" then
 			port = tonumber(args[i + 1]) or fail("--port needs a number")
 			i += 2
@@ -150,7 +166,7 @@ local function open_studio()
 		fail("rustudio not found. get it from github.com/rustudio-org/rustudio/releases, or pass it: --rustudio path/to/rustudio")
 	end
 
-	local problem = studio.run({ place = place, project_file = project_file, port = port, view = view, rustudio = rustudio })
+	local problem = studio.run({ place = place, project_file = project_file, port = port, view = view, rustudio = rustudio, plugins = plugins })
 	if problem then
 		fail(problem)
 	end

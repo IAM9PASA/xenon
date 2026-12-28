@@ -33,3 +33,29 @@ html .vp-doc .mermaid-box foreignObject p {
   margin: 0;
   line-height: 1.5;
 }
+
+.vp-doc code.short {
+  white-space: nowrap;
+}
+.vp-doc code.long {
+  overflow-wrap: anywhere;
+}
+/* phones: tables fit the screen instead of being cut off on the right */
+@media (max-width: 640px) {
+  .vp-doc :is(th, td) {
+    padding: 8px 10px;
+  }
+  .vp-doc table :is(code, th, td) {
+    font-size: 13px;
+  }
+  .vp-doc table code {
+    padding: 2px 4px;
+  }
+  .vp-doc td {
+    overflow-wrap: anywhere;
+    min-width: 72px;
+  }
+  .vp-doc td:first-child {
+    min-width: 92px;
+  }
+}

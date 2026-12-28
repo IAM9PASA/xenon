@@ -21,7 +21,12 @@
 ใส่ใน `Name.meta.json` ข้างสคริปต์ (หรือ `init.meta.json` ในโฟลเดอร์ของมัน):
 
 ```json
-{ "properties": { "Disabled": true, "RunContext": "Client" } }
+{
+  "properties": {
+    "Disabled": true,
+    "RunContext": "Client"
+  }
+}
 ```
 
 ถ้าบรรทัดแรกของสคริปต์คือ `--disable` สคริปต์ก็จะถูกปิดไว้เหมือนกัน
@@ -37,8 +42,12 @@
 map โฟลเดอร์ของ Wally ใน `default.project.json` แล้วรัน `wally install`:
 
 ```json
-"ReplicatedStorage": { "Packages": { "$path": "Packages" } },
-"ServerScriptService": { "ServerPackages": { "$path": "ServerPackages" } }
+"ReplicatedStorage": {
+  "Packages": { "$path": "Packages" }
+},
+"ServerScriptService": {
+  "ServerPackages": { "$path": "ServerPackages" }
+}
 ```
 
 จากนั้น `require(ReplicatedStorage.Packages.vide)` จะใช้ได้เลย Xenon ไม่เขียนอะไรลงในโฟลเดอร์แพ็กเกจ

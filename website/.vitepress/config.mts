@@ -96,6 +96,13 @@ export default defineConfig({
         tokens[i].info.trim() === 'mermaid'
           ? `<Mermaid code="${encodeURIComponent(tokens[i].content)}" />`
           : fence(tokens, i, ...rest)
+
+      // short code like --port stays on one line, long code may break anywhere (phones)
+      const inline = md.renderer.rules.code_inline!
+      md.renderer.rules.code_inline = (tokens, i, ...rest) => {
+        tokens[i].attrJoin('class', tokens[i].content.length <= 14 ? 'short' : 'long')
+        return inline(tokens, i, ...rest)
+      }
     },
   },
 })

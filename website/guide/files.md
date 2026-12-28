@@ -21,7 +21,12 @@
 Put them in `Name.meta.json` next to the script (or `init.meta.json` inside its folder):
 
 ```json
-{ "properties": { "Disabled": true, "RunContext": "Client" } }
+{
+  "properties": {
+    "Disabled": true,
+    "RunContext": "Client"
+  }
+}
 ```
 
 A script whose first line is `--disable` starts disabled too.
@@ -37,8 +42,12 @@ To make a folder something else than a Folder, use `init.meta.json`:
 Map Wally's folders in `default.project.json` and run `wally install`:
 
 ```json
-"ReplicatedStorage": { "Packages": { "$path": "Packages" } },
-"ServerScriptService": { "ServerPackages": { "$path": "ServerPackages" } }
+"ReplicatedStorage": {
+  "Packages": { "$path": "Packages" }
+},
+"ServerScriptService": {
+  "ServerPackages": { "$path": "ServerPackages" }
+}
 ```
 
 `require(ReplicatedStorage.Packages.vide)` then works. Xenon never writes into package folders.

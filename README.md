@@ -1,6 +1,14 @@
-<p align="center"><img src="assets/xenon_logo_256.png" width="128" alt="Xenon logo"></p>
+<p align="center"><a href="https://iam9pasa.github.io/xenon/"><img src="assets/xenon_logo_256.png" width="128" alt="Xenon logo"></a></p>
 
-# Xenon
+<h1 align="center">Xenon</h1>
+
+<p align="center">
+  <b>📖 Documentation: <a href="https://iam9pasa.github.io/xenon/">English</a> · <a href="https://iam9pasa.github.io/xenon/th/">ภาษาไทย</a></b><br>
+  <a href="https://iam9pasa.github.io/xenon/guide/getting-started">Getting started</a> ·
+  <a href="https://iam9pasa.github.io/xenon/guide/team">Team mode</a> ·
+  <a href="https://iam9pasa.github.io/xenon/reference/commands">Commands</a> ·
+  <a href="https://github.com/IAM9PASA/xenon/releases/latest">Download</a>
+</p>
 
 **Safe file sync for Roblox: disk → Studio, plus Pull from Studio for scripts. It only deletes scripts you delete on disk, nothing else.**
 
@@ -13,10 +21,7 @@ Built because Argon wanted to delete 1,386 Studio-only things (UI, models) from 
 - If you edited a script in Studio *and* on disk, Xenon leaves it alone and tells you
 - Works with **Wally** packages, `.rbxm` models, `.json` / `.toml` data, `.txt`
 - Locked to your place, so it can't sync into the wrong game
-
 - **Team mode** (off by default): everyone in one Team Create place, scripts changed in Studio reach every member's files
-
-Documentation in English and Thai (ภาษาไทย): `website/`, published at https://iam9pasa.github.io/xenon/
 
 ---
 
@@ -143,7 +148,7 @@ For a team in one Team Create place. Everyone runs their own `xenon serve`, turn
 - One person commits; the others don't pull or switch branches while connected
 - Drafts Mode must be off in Studio (File → Experience Settings, off by default)
 
-Full guide: `website/guide/team.md` (`website/th/guide/team.md` in Thai).
+Full guide: [English](https://iam9pasa.github.io/xenon/guide/team) · [ภาษาไทย](https://iam9pasa.github.io/xenon/th/guide/team)
 
 ### Settings
 

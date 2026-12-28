@@ -59,7 +59,7 @@ Studio plugin ── polls /changes every poll_seconds ──► plan (create/up
 | `tests/team_test.luau`, `tests/plugin_test.luau` | Three machines (own server copy + folder) sharing one DataModel; the whole plugin script on a fake Studio, clicking its buttons. |
 | `website/` | Docs site (VitePress, English + Thai, every page in both). `docs.yml` builds it, publishes from `main`. Update it when user-visible behaviour changes. |
 | `tests/mapping_test.luau`, `tests/wally_test.luau` | Plain Lune scripts; print `all ... tests passed` or error. Run via `xenon test`. |
-| `assets/` | Original logo (SVG + PNG), `render_logo.js`. `asphalt.toml` uploads the PNGs as user 1316704411. |
+| `assets/` | Original mascot logo (SVG + PNG; `xenon_icon.svg` is the small cut), `render_logo.js`. Copies for the site: `website/public/logo.svg`, `icon.svg`. `asphalt.toml` uploads the PNGs as user 1316704411. |
 
 ## 4. CLI
 

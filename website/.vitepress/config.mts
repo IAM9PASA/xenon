@@ -49,7 +49,7 @@ export default defineConfig({
   base: '/xenon/', // https://iam9pasa.github.io/xenon/
   cleanUrls: true,
   srcExclude: ['README.md'],
-  head: [['link', { rel: 'icon', type: 'image/svg+xml', href: '/xenon/logo.svg' }]],
+  head: [['link', { rel: 'icon', type: 'image/svg+xml', href: '/xenon/icon.svg' }]],
   locales: {
     root: { label: 'English', lang: 'en', themeConfig: theme(pages.en) },
     th: {
@@ -69,7 +69,7 @@ export default defineConfig({
     },
   },
   themeConfig: {
-    logo: '/logo.svg',
+    logo: '/icon.svg',
     socialLinks: [{ icon: 'github', link: 'https://github.com/IAM9PASA/xenon' }],
     editLink: { pattern: 'https://github.com/IAM9PASA/xenon/edit/main/website/:path', text: 'Edit this page on GitHub' },
     search: {

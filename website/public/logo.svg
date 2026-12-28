@@ -1,63 +1,46 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <!-- Xenon logo: original artwork. A geometric X whose rising stroke ends in a sync arrow,
-       lit in xenon's blue-violet gas-discharge glow on a dark rounded tile. -->
+  <!-- Xenon mascot: original artwork. A glowing puff of xenon gas with a sync ring around it. -->
   <defs>
-    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#1c1a3d"/>
-      <stop offset="1" stop-color="#0b0a1c"/>
-    </linearGradient>
-    <radialGradient id="discharge" cx="0.5" cy="0.5" r="0.5">
-      <stop offset="0" stop-color="#7d5cff" stop-opacity="0.55"/>
-      <stop offset="0.55" stop-color="#4b3bd6" stop-opacity="0.18"/>
-      <stop offset="1" stop-color="#2a2080" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="gas" gradientUnits="userSpaceOnUse" x1="140" y1="372" x2="372" y2="140">
-      <stop offset="0" stop-color="#5fe3ff"/>
-      <stop offset="0.5" stop-color="#8c86ff"/>
-      <stop offset="1" stop-color="#d590ff"/>
-    </linearGradient>
-    <linearGradient id="gas2" gradientUnits="userSpaceOnUse" x1="140" y1="140" x2="372" y2="372">
-      <stop offset="0" stop-color="#a98bff"/>
-      <stop offset="1" stop-color="#6f8dff"/>
-    </linearGradient>
-    <linearGradient id="ring" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#d08cff"/>
-      <stop offset="1" stop-color="#5fe3ff"/>
-    </linearGradient>
-    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
-      <feGaussianBlur stdDeviation="14"/>
-    </filter>
-    <clipPath id="tileclip"><rect x="16" y="16" width="480" height="480" rx="112"/></clipPath>
-    <!-- cuts a gap in the falling stroke where the rising stroke passes over it -->
-    <mask id="gap" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
-      <rect width="512" height="512" fill="#fff"/>
-      <line x1="120" y1="392" x2="392" y2="120" stroke="#000" stroke-width="100"/>
-    </mask>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#211d4a"/><stop offset="1" stop-color="#0b0a1c"/></linearGradient>
+    <radialGradient id="halo"><stop offset="0" stop-color="#9a7bff" stop-opacity=".85"/><stop offset=".6" stop-color="#5a45e6" stop-opacity=".35"/><stop offset="1" stop-color="#2a2080" stop-opacity="0"/></radialGradient>
+    <radialGradient id="core" cx=".42" cy=".6" r=".5"><stop offset="0" stop-color="#fff" stop-opacity=".5"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="16"/></filter>
+    <linearGradient id="gas" x1=".75" y1="0" x2=".25" y2="1"><stop offset="0" stop-color="#e3a2ff"/><stop offset=".5" stop-color="#9385ff"/><stop offset="1" stop-color="#4fdcff"/></linearGradient>
+    <linearGradient id="ring" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#5fe3ff"/><stop offset="1" stop-color="#eab6ff"/></linearGradient>
+    <clipPath id="t"><rect width="512" height="512" rx="116"/></clipPath>
   </defs>
-
-  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#tile)"/>
-  <g clip-path="url(#tileclip)">
-    <circle cx="256" cy="256" r="250" fill="url(#discharge)"/>
-    <circle cx="256" cy="256" r="196" fill="none" stroke="url(#ring)" stroke-width="8" stroke-opacity="0.35"/>
-    <circle cx="256" cy="256" r="196" fill="none" stroke="url(#ring)" stroke-width="22" stroke-opacity="0.18" filter="url(#glow)"/>
+  <g clip-path="url(#t)">
+    <rect width="512" height="512" fill="url(#tile)"/>
+    <circle cx="256" cy="270" r="250" fill="url(#halo)"/>
+    <g transform="translate(256 262) scale(1.12) translate(-256 -262)">
+    <g transform="rotate(-16 256 312)" fill="none" stroke="url(#ring)" stroke-width="20" stroke-linecap="round">
+      <path d="M62 340 C40 300 120 246 256 246 C340 246 410 262 436 290" opacity=".55"/>
+    </g>
+    <path filter="url(#glow)" fill="#8f7bff" opacity=".9" d="M256 432
+      C166 432 112 376 112 302 C112 244 142 210 166 178 C180 158 178 134 168 112
+      C206 122 226 146 230 172 C250 150 262 108 246 62
+      C300 82 330 128 324 178 C340 168 350 152 352 134
+      C384 172 400 236 400 302 C400 376 346 432 256 432 Z"/>
+    <path id="body" fill="url(#gas)" d="M256 432
+      C166 432 112 376 112 302 C112 244 142 210 166 178 C180 158 178 134 168 112
+      C206 122 226 146 230 172 C250 150 262 108 246 62
+      C300 82 330 128 324 178 C340 168 350 152 352 134
+      C384 172 400 236 400 302 C400 376 346 432 256 432 Z"/>
+    <path fill="url(#core)" d="M256 432 C166 432 112 376 112 302 C112 244 142 210 166 178 L324 178 C370 190 400 236 400 302 C400 376 346 432 256 432 Z"/>
+    <!-- face -->
+    <g fill="#17133a">
+      <rect x="186" y="232" width="38" height="66" rx="19"/>
+      <rect x="284" y="232" width="38" height="66" rx="19"/>
+    </g>
+    <g fill="#fff"><circle cx="212" cy="250" r="9"/><circle cx="310" cy="250" r="9"/></g>
+    <path d="M226 322 Q262 344 292 314" fill="none" stroke="#17133a" stroke-width="13" stroke-linecap="round"/>
+    <!-- front half of the ring, ends in an arrow -->
+    <g transform="rotate(-16 256 312)">
+      <path d="M62 340 A200 66 0 0 0 430 356" fill="none" stroke="#0f0c28" stroke-opacity=".35" stroke-width="34" stroke-linecap="round"/>
+      <path d="M62 340 A200 66 0 0 0 430 356" fill="none" stroke="url(#ring)" stroke-width="22" stroke-linecap="round"/>
+      <path d="M470 318 L452 392 L398 338 Z" fill="#eab6ff" stroke="#eab6ff" stroke-width="10" stroke-linejoin="round"/>
+    </g>
+    </g>
+    <circle cx="96" cy="128" r="10" fill="#d9a5ff"/><circle cx="428" cy="96" r="7" fill="#5fe3ff"/>
   </g>
-  <rect x="17.5" y="17.5" width="477" height="477" rx="110.5" fill="none" stroke="#ffffff" stroke-opacity="0.08" stroke-width="3"/>
-
-  <!-- glow halo -->
-  <g stroke="#9a7bff" fill="#9a7bff" opacity="0.8" filter="url(#glow)">
-    <line x1="150" y1="150" x2="362" y2="362" stroke-width="62" stroke-linecap="round"/>
-    <line x1="150" y1="362" x2="300" y2="212" stroke-width="62" stroke-linecap="round"/>
-    <polygon points="374,138 354,240 272,158" stroke-width="16" stroke-linejoin="round"/>
-  </g>
-
-  <!-- falling stroke (behind) -->
-  <g mask="url(#gap)">
-    <line x1="150" y1="150" x2="362" y2="362" stroke="url(#gas2)" stroke-width="62" stroke-linecap="round"/>
-    <line x1="150" y1="150" x2="362" y2="362" stroke="#ffffff" stroke-opacity="0.3" stroke-width="14" stroke-linecap="round"/>
-  </g>
-
-  <!-- rising stroke with sync arrowhead (front) -->
-  <line x1="150" y1="362" x2="300" y2="212" stroke="url(#gas)" stroke-width="62" stroke-linecap="round"/>
-  <polygon points="374,138 354,240 272,158" fill="url(#gas)" stroke="url(#gas)" stroke-width="16" stroke-linejoin="round"/>
-  <line x1="150" y1="362" x2="300" y2="212" stroke="#ffffff" stroke-opacity="0.4" stroke-width="14" stroke-linecap="round"/>
 </svg>

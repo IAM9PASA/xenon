@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- Xenon small icon (toolbar, favicon): simplified cut of xenon_logo.svg. No ring, no glow, bigger face. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#26225a"/><stop offset="1" stop-color="#110f2a"/></linearGradient>
+    <linearGradient id="gas" x1=".75" y1="0" x2=".25" y2="1"><stop offset="0" stop-color="#e9b0ff"/><stop offset=".5" stop-color="#a092ff"/><stop offset="1" stop-color="#5fe3ff"/></linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="104" fill="url(#tile)"/>
+  <g transform="translate(256 256) scale(1.2) translate(-256 -247)">
+    <path fill="url(#gas)" d="M256 432 C166 432 112 376 112 302 C112 244 142 210 166 178 C180 158 178 134 168 112 C206 122 226 146 230 172 C250 150 262 108 246 62 C300 82 330 128 324 178 C340 168 350 152 352 134 C384 172 400 236 400 302 C400 376 346 432 256 432 Z"/>
+    <g fill="#17133a"><rect x="176" y="222" width="52" height="92" rx="26"/><rect x="284" y="222" width="52" height="92" rx="26"/></g>
+    <path d="M216 350 Q258 384 300 346" fill="none" stroke="#17133a" stroke-width="24" stroke-linecap="round"/>
+  </g>
+</svg>

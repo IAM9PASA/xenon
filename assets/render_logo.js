@@ -1,8 +1,8 @@
-// Renders the Xenon logo SVGs to PNG with resvg (borrowed from tools/hud_art).
-// Usage: node assets/render_logo.js
+// Renders the Xenon logo SVGs to PNG with Chromium.
+// Usage: node assets/render_logo.js   (needs playwright: npm i -g playwright && npx playwright install chromium)
 const fs = require("fs");
 const path = require("path");
-const { Resvg } = require("D:/coding/roblox work/tools/hud_art/node_modules/@resvg/resvg-js");
+const { chromium } = require("playwright");
 
 const dir = __dirname;
 const jobs = [
@@ -11,9 +11,15 @@ const jobs = [
 	["xenon_icon.svg", "xenon_icon_32.png", 32],
 ];
 
-for (const [src, out, size] of jobs) {
-	const svg = fs.readFileSync(path.join(dir, src), "utf8");
-	const png = new Resvg(svg, { fitTo: { mode: "width", value: size }, background: "rgba(0,0,0,0)" }).render().asPng();
-	fs.writeFileSync(path.join(dir, out), png);
-	console.log(`${out} (${size}px, ${png.length} bytes)`);
-}
+(async () => {
+	const browser = await chromium.launch();
+	for (const [src, out, size] of jobs) {
+		const page = await browser.newPage({ viewport: { width: size, height: size } });
+		const svg = fs.readFileSync(path.join(dir, src)).toString("base64");
+		await page.setContent(`<body style="margin:0"><img style="display:block" width="${size}" src="data:image/svg+xml;base64,${svg}">`);
+		await page.locator("img").evaluate((img) => img.decode());
+		await page.screenshot({ path: path.join(dir, out), omitBackground: true });
+		console.log(`${out} (${size}px)`);
+	}
+	await browser.close();
+})();

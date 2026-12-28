@@ -5,6 +5,7 @@
 --   xenon status [--port N] [--json] [--wait [--timeout S]]   server + studio sync state (scripts: --json / --wait)
 --   xenon sourcemap [project.json] [--output F] [--watch] [--include-non-scripts]   sourcemap.json for luau-lsp
 --   xenon serve [project.json] [--port N]   sync that project to studio (default: ./default.project.json, port 34872)
+--   xenon studio [place.rbxl] [--view]      open a place in rustudio without a window, synced, for an ai (mcp)
 --   xenon update [--check]                  newest xenon from github (through rokit) + its studio plugin
 --   xenon build                             build + install the studio plugin
 --   xenon test                              run the tests
@@ -43,6 +44,10 @@ usage:
       --wait [--timeout S]                wait until studio has every file change (exit 1 on timeout, default 30)
   xenon sourcemap [project.json]          write sourcemap.json for luau-lsp (same mapping as serve)
       --output F  --watch  --include-non-scripts
+  xenon studio [place.rbxl]               open a place in Rustudio without a window, synced, for an AI (MCP)
+      --view                              draw it too, so screenshots work (needs far more memory)
+      --project F  --port N  --rustudio PATH
+      --list | --stop <pid|all>           places opened this way (closing does not save)
   xenon update                            update xenon (rokit) and the studio plugin to the newest release
       --check                             only say if a newer version exists (exit 1 when one does)
   xenon version                           print the version
@@ -88,6 +93,67 @@ local function serve()
 	end
 
 	require("./src/server").start(project_file, port)
+end
+
+local function open_studio()
+	local studio = require("./src/studio")
+	local place, project_file, port, view, rustudio_path = nil, nil, nil, false, nil
+	local i = 2
+	while i <= #args do
+		local value = args[i]
+		if value == "--list" then
+			return studio.list()
+		elseif value == "--stop" then
+			local which = args[i + 1] or fail("--stop needs a pid (see xenon studio --list) or: all")
+			if not studio.stop(which) then
+				process.exit(1)
+			end
+			return
+		elseif value == "--view" then
+			view = true
+			i += 1
+		elseif value == "--port" or value == "-p" then
+			port = tonumber(args[i + 1]) or fail("--port needs a number")
+			i += 2
+		elseif value == "--project" then
+			project_file = args[i + 1] or fail("--project needs a path")
+			i += 2
+		elseif value == "--rustudio" then
+			rustudio_path = args[i + 1] or fail("--rustudio needs the path of the rustudio program")
+			i += 2
+		elseif value:sub(1, 1) == "-" then
+			fail(`unknown option {value}. see: xenon help`)
+		else
+			place = value
+			i += 1
+		end
+	end
+
+	local function absolute(path: string): string
+		return is_absolute(path) and path or (caller_dir .. "/" .. path)
+	end
+	project_file = absolute(project_file or "default.project.json")
+	if not fs.isFile(project_file) then
+		fail(`no project file at {project_file}\nrun it in your game folder, or pass it: xenon studio game.rbxl --project path/to/default.project.json`)
+	end
+	if place then
+		place = absolute(place)
+		if not fs.isFile(place) then
+			fail(`no place file at {place}`)
+		end
+	else
+		local found, why = studio.find_place((project_file:match("^(.*)[/\\]")))
+		place = found or fail(why)
+	end
+	local rustudio = studio.find_rustudio(rustudio_path and absolute(rustudio_path))
+	if not rustudio then
+		fail("rustudio not found. get it from github.com/rustudio-org/rustudio/releases, or pass it: --rustudio path/to/rustudio")
+	end
+
+	local problem = studio.run({ place = place, project_file = project_file, port = port, view = view, rustudio = rustudio })
+	if problem then
+		fail(problem)
+	end
 end
 
 local function init()
@@ -381,6 +447,8 @@ if command == "init" then
 	init()
 elseif command == "serve" then
 	serve()
+elseif command == "studio" then
+	open_studio()
 elseif command == "sourcemap" then
 	write_sourcemap()
 elseif command == "status" then

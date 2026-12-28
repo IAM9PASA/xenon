@@ -1,13 +1,11 @@
--- packs the plugin (plugin/xenon_plugin.luau + checksum + diff + tree modules) into Xenon.rbxm
--- and installs it into studio's Plugins folder.
+-- writes the plugin (src/plugin_model.luau) as Xenon.rbxm and installs it into studio's Plugins folder.
 --   xenon build    from a source checkout (also writes Xenon.rbxm in the xenon folder)
 --   xenon plugin   from anywhere, the release exe uses the copy baked into it
 
 local fs = require("@lune/fs")
-local roblox = require("@lune/roblox")
 local process = require("@lune/process")
 
-local assets = require("./assets")
+local plugin_model = require("./plugin_model")
 
 local function plugins_folder(): string
 	-- windows: %LOCALAPPDATA%\Roblox\Plugins, mac: ~/Documents/Roblox/Plugins
@@ -20,25 +18,12 @@ local function plugins_folder(): string
 end
 
 return function(write_local: boolean?)
-	local sources = assets.plugin()
-
-	local plugin_script = roblox.Instance.new("Script")
-	plugin_script.Name = "Xenon"
-	plugin_script.Source = sources.main
-
-	for _, name in { "checksum", "diff", "tree" } do
-		local module = roblox.Instance.new("ModuleScript")
-		module.Name = name
-		module.Source = sources[name]
-		module.Parent = plugin_script
-	end
-
 	local plugins_dir = plugins_folder()
 	if not fs.isDir(plugins_dir) then
 		fs.writeDir(plugins_dir)
 	end
 
-	local model = roblox.serializeModel({ plugin_script })
+	local model = plugin_model()
 	if write_local then
 		fs.writeFile("Xenon.rbxm", model)
 	end

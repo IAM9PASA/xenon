@@ -135,7 +135,8 @@ Click **Settings** in the plugin. Saved per user, take effect right away.
 | --- | --- | --- |
 | On Connect, take data from | Server | **Server** = files on disk go into Studio (the normal Apply review). **Studio** = Connect opens the Pull review instead, so Studio scripts are written to disk (Write to disk). After that, live sync works as usual. Files that only exist on disk are not pushed into Studio on a Studio-mode Connect |
 | Auto-accept (never ask) | Off | On = every change goes in without Apply, also on Connect. Same as the **Auto** button. Conflicts are still left alone |
-| Server port | `34872` | Must match `xenon serve --port` |
+| Connect automatically | Off | Connects by itself when `xenon serve` is running, only in places listed in `placeIds`. Changes still wait for Apply |
+| Server port | `34872` | Must match `xenon serve --port`. Each published place remembers its own, so two games can use two ports |
 | Apply small changes automatically | On | Off = every change waits for Apply |
 | Ask first above this many changes | `20` | Bigger batches always wait for Apply |
 | Check for changes every (seconds) | `0.5` | Lower = faster updates |
@@ -151,6 +152,7 @@ Click **Settings** in the plugin. Saved per user, take effect right away.
 ```
 xenon init [folder]                     new game project from the template
 xenon serve [project.json] [--port N]   start syncing (default ./default.project.json, port 34872)
+xenon studio [place.rbxl] [--view]      open a place in Rustudio without a window, for an AI
 xenon plugin                            install the Studio plugin
 xenon update [--check]                  update xenon (rokit) + the Studio plugin to the newest release
 xenon status [--port N]                 is xenon running on that port, and for which project folder
@@ -165,6 +167,29 @@ xenon help                              show this list
 
 For an AI or a build script: `xenon status --wait --json` before a playtest makes sure Studio already has the new code.
 Point luau-lsp at the sourcemap with `xenon sourcemap --watch` running next to `xenon serve`.
+
+---
+
+## Let an AI work on the game (`xenon studio`)
+
+Opens a place in [Rustudio](https://github.com/rustudio-org/rustudio) (an unofficial Roblox Studio written in Rust) **without a window**, synced with your files, so Claude Code can edit, playtest and read Output through MCP. Open as many places as you like, each gets its own port.
+
+```
+cd my-game
+xenon studio                     the .rbxl next to default.project.json (or: xenon studio copy.rbxl)
+xenon studio --view              also draws it, so screenshots work. needs far more memory
+xenon studio --list              what is open
+xenon studio --stop <pid|all>    close (does not save)
+```
+
+1. Get Rustudio from its [releases](https://github.com/rustudio-org/rustudio/releases). If Xenon can't find it, pass `--rustudio C:/path/rustudio.exe` or set the `RUSTUDIO` environment variable
+2. Run `xenon studio` and paste the `claude mcp add ...` line it prints (once per computer)
+3. Several places open? The AI picks one with `rustudio_use_window`
+
+- **Use a copy of your place.** Rustudio is young, and the AI's `save_place` can write over the file
+- Files on disk go in without asking (nobody is there to press Apply). Scripts edited inside Rustudio are still left alone as conflicts
+- Edits the AI makes inside the place (UI, parts) live in memory until it calls `save_place`
+- On Windows, Ctrl+C stops only the sync. Close the place with `xenon studio --stop`
 
 ---
 
@@ -248,7 +273,9 @@ xenon build     # rebuild the plugin after editing plugin/xenon_plugin.luau
 | `src/diff.luau` | line diff for the review page (Myers) |
 | `src/pull.luau` | Studio → disk rules: where a pulled script goes, what is refused |
 | `src/server.luau` | watches files, HTTP API on localhost |
-| `src/build.luau` | packs the plugin into `Xenon.rbxm` |
+| `src/plugin_model.luau` | packs the plugin into `.rbxm` bytes |
+| `src/build.luau` | installs it as `Xenon.rbxm` |
+| `src/studio.luau` | `xenon studio`: Rustudio without a window |
 | `src/init_project.luau` | `xenon init`: copies `template/` |
 | `template/` | what a new project starts with |
 | `install.ps1`, `install.sh` | installers for a source checkout |

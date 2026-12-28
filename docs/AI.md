@@ -16,10 +16,11 @@ Machine-oriented reference. Every fact here matches the code in this repo (curre
 | I1 | Removal (`tree.remove` in plugin/tree.luau) sets `Parent = nil` (undoable, inside the recording) on an instance whose entry got a live `remove` change, when ALL hold: setting `sync_deletes` on, instance has the entry's class, no children left (deepest path removed first, so a package folder goes after its contents), and for scripts `checksum(Source) == entry.hash` (not edited in Studio, checked at plan and again at apply). Folders are removed only when empty: anything Studio-only inside keeps them. Otherwise conflict / kept. Full sync never removes. Models and any other instance are never removed. No `Destroy` / `ClearAllChildren` anywhere. |
 | I12 | Class swaps (`tree.swap`: new instance with the same name, parent, attributes, tags, children; old one `Parent = nil`): a plain `Folder` where disk now has a script becomes that script (an init file appeared, e.g. wally writes `src/*.luau` before `init.luau`). A script where disk now has a container goes back to it only if Studio still has what Xenon wrote (`known_hash`) or it is under `/_Index/` (Wally-owned); otherwise skipped. `tree.write` applies parents before children. |
 | I2 | Scripts are created or updated only when the checksum differs (or `Enabled` differs). |
-| I3 | The first sync after Connect, any batch with a conflict, and live batches above `auto_apply_limit` (or any batch when `auto_apply` is off) MUST wait for the user's Apply. Exception: setting `auto_accept` (default off, user's choice) applies every sync plan immediately, including the first one; conflicts are still never applied. Pull reviews always wait. |
+| I3 | The first sync after Connect, any batch with a conflict, and live batches above `auto_apply_limit` (or any batch when `auto_apply` is off) MUST wait for the user's Apply. Exception: setting `auto_accept` (default off, user's choice) applies every sync plan immediately, including the first one; conflicts are still never applied. The plugin copy made by `xenon studio` (child module `launch`) always runs with `auto_accept`, for that run only. Pull reviews always wait. |
 | I4 | A script edited in Studio since Xenon last synced it, and also changed on disk, is a conflict and MUST NOT be overwritten. |
 | I5 | Models (`.rbxm`, `.rbxmx`, `.model.json`, `.txt`) are create-only. Existing ones are never replaced; changes are reported (`models_changed`). |
 | I6 | If `placeIds` is non-empty and `game.PlaceId` (non-zero) is not in it, the plugin refuses to sync. |
+| I14 | Connecting without the button happens only in the edit DataModel (`RunService:IsEdit()`, plugins also load in the Play server/client) and only when `launch` exists, or setting `auto_connect` is on AND `game.PlaceId` is in `placeIds`. |
 | I7 | Every apply is one ChangeHistory recording named `Xenon sync` (one Ctrl+Z). |
 | I11 | A disk file counts as deleted only after it is missing for `REMOVE_AFTER` (5) rescans in a row (`missing` table in server.luau); back sooner = no remove (update if changed). The plugin re-checks `POST /sources` right before removing: a key the server still has (source, model tree, or `true` for a folder) is kept, so a wally package that comes back is not removed. A whole uninstalled package (its `_Index` folder) is removed under I1. Reason: `wally install` wipes and refills Packages/ over several seconds. |
 | I13 | Rescan cost (server rescans every second): one `readDir` + one `metadata` per entry (`list_dir`), init/meta/project files looked up in that listing, json decoded once per change. A wally package (folder right under `_Index`) is reused between rescans while every folder in it keeps its stamp; it is rescanned in full when a folder stamp changes, when it changed within `mapping.SETTLE_MS` (2 s), and on every `mapping.FULL_EVERY`-th (30th) rescan. Measure with `lune run tools/bench.luau` (CI prints it for linux + windows). |
@@ -51,7 +52,9 @@ Studio plugin ── polls /changes every poll_seconds ──► plan (create/up
 | `src/checksum.luau` | `checksum(source) -> "<length> <hash>"`. CRLF → LF first. Rolling hash `h = (h*31 + byte) % 1000000007`. Same code runs in the plugin. |
 | `src/pull.luau` | `pull.run(project, current, items, dry) -> { written = {key -> file}, refused = {key -> reason} }`. All Studio → disk rules (I10). Tested in `tests/pull_test.luau`. |
 | `src/diff.luau` | `diff.lines(old, new)` Myers line diff (common prefix/suffix trimmed, > 1000 edits → shown as full replace), `diff.fold(edits, context)`, `diff.count(edits)`. Pure Luau, used by the plugin's diff page, tested in `tests/diff_test.luau`. |
-| `src/build.luau` | Packs `plugin/xenon_plugin.luau` (Script "Xenon") + `src/checksum.luau` and `src/diff.luau` (child ModuleScripts "checksum", "diff") into `Xenon.rbxm`, copies it to `%LOCALAPPDATA%/Roblox/Plugins/`. |
+| `src/plugin_model.luau` | `(launch: { port }?) -> bytes`. `plugin/xenon_plugin.luau` (Script "Xenon") + child ModuleScripts "checksum", "diff", "tree", and "launch" when given (port override + connect by itself, settings never saved). |
+| `src/studio.luau` | `xenon studio`: starts the server, then rustudio (`--no-render` or `--headless`, `--no-ui --plugin <temp>/xenon/xenon_<port>.rbxm`, env `RUSTUDIO_MCP=<port>` and `RUSTUDIO_MCP_SETTINGS=<rustudio's own mcp.json>` so `rustudio mcp` has the token). Finds the pid by MCP port in rustudio's sessions folder (Lune gives no child pid), records it in `<temp>/xenon/studio_<pid>.json`. `--stop` kills only recorded pids that still are a rustudio process. |
+| `src/build.luau` | Writes `plugin_model()` as `Xenon.rbxm`, copies it to `%LOCALAPPDATA%/Roblox/Plugins/`. |
 | `plugin/xenon_plugin.luau` | Studio side: UI (main, settings and diff pages, Live indicator), HTTP client, plan, apply, model builder, live poll. |
 | `tests/mapping_test.luau`, `tests/wally_test.luau` | Plain Lune scripts; print `all ... tests passed` or error. Run via `xenon test`. |
 | `assets/` | Original logo (SVG + PNG), `render_logo.js`. `asphalt.toml` uploads the PNGs as user 1316704411. |
@@ -65,6 +68,9 @@ xenon status --json                            one JSON object: { port, running,
 xenon status --wait [--timeout S]              GET /info?rescan=1 (counts files saved a moment ago), then polls until plugin.in_sync and plugin.applied_version >= that version. exit 1 on timeout (default 30 s), or at once when studio reached the version but keeps conflicts / skipped changes (waiting will not fix those). Combine with --json
 xenon sourcemap [project.json] [--output F] [--watch] [--include-non-scripts]
                                                sourcemap.json for luau-lsp (rojo format: name, className, filePaths, children from the DataModel). Same mapping.snapshot as serve. Default output ./sourcemap.json, scripts + their containers only. --watch rewrites it (only when it changed) every 1 s
+xenon studio [place.rbxl] [--project F] [--port N] [--view] [--rustudio PATH]
+                                               serve + rustudio without a window. place default: the only .rbxl(x) beside the project file. ports: first free from 34872 (sync) and 44755 (mcp). Blocks until rustudio closes
+xenon studio --list | --stop <pid|all>         runs started by xenon. --stop does not save; exit 1 when nothing was closed
 xenon plugin                                   installs the plugin into Studio's Plugins folder (works from the release binary)
 xenon update [--check]                         src/update.luau. GET api.github.com releases/latest; if newer: rewrites the xenon line in every rokit.toml / aftman.toml on rokit's search path (cwd and up, then ~/.rokit, ~/.aftman), runs `rokit install` (manifests restored if it fails), checks `xenon version` is the new one, then runs the NEW `xenon plugin`. Up to date: reinstalls this plugin. --check: report only, exit 1 when newer exists. Source checkout: prints git pull + install.sh instead
 xenon build                                    source checkout only: also writes Xenon.rbxm in the repo
@@ -222,7 +228,8 @@ Stored with `plugin:SetSetting("xenon_settings", table)`. Defined in `SETTING_LI
 
 | key | kind | default | range / meaning |
 | --- | --- | --- | --- |
-| `port` | number | 34872 | 1-65535, must match `xenon serve --port` |
+| `auto_connect` | bool | false | connect by itself (I14) |
+| `port` | number | 34872 | 1-65535, must match `xenon serve --port`. In a published place it is stored under `xenon_port_<PlaceId>` instead |
 | `auto_apply` | bool | true | apply small live batches without asking |
 | `auto_apply_limit` | number | 20 | 1-5000, larger live batches wait for Apply |
 | `auto_accept` | bool | false | — |

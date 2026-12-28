@@ -297,8 +297,9 @@ server.rescan = rescan
 server.handle = handle
 server.plugin_timeout = plugin_timeout
 
--- blocks forever: initial scan, http server, rescan loop
-function server.start(project_file: string, port: number)
+-- blocks forever: initial scan, http server, rescan loop.
+-- on_ready runs once the port answers (xenon studio starts rustudio there)
+function server.start(project_file: string, port: number, on_ready: (() -> ())?)
 	server.init(project_file)
 
 	local count = 0
@@ -329,7 +330,11 @@ function server.start(project_file: string, port: number)
 	end
 
 	print(`[xenon] serving "{project.name}" on http://localhost:{port}  ({count} scripts)`)
-	print("[xenon] studio: Plugins tab -> Xenon -> Connect.  stop: Ctrl+C")
+	if on_ready then
+		task.spawn(on_ready)
+	else
+		print("[xenon] studio: Plugins tab -> Xenon -> Connect.  stop: Ctrl+C")
+	end
 
 	while true do
 		task.wait(POLL_SECONDS)

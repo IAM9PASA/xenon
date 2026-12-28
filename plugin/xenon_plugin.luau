@@ -9,6 +9,7 @@ local ScriptEditorService = game:GetService("ScriptEditorService")
 local AssetService = game:GetService("AssetService")
 local InsertService = game:GetService("InsertService")
 local CollectionService = game:GetService("CollectionService")
+local RunService = game:GetService("RunService")
 
 
 -- MODULES -------------------------
@@ -26,18 +27,23 @@ local tree = require(script.tree)({
 	end,
 	yield = task.wait,
 })
+-- { port } when `xenon studio` opened this place: connect by itself, nobody is there to press buttons
+local launch_module = script:FindFirstChild("launch")
+local launch = launch_module and require(launch_module)
 
 
 -- VARIABLES -------------------------
 
 local SOURCE_BATCH = 80
 local SETTINGS_KEY = "xenon_settings"
+local PORT_KEY = "xenon_port_" -- .. place id. each published place remembers its own port
 
 -- every setting the Settings page shows. order = page order
 local SETTING_LIST = {
 	{ key = "auto_accept", label = "Auto-accept (never ask)", hint = "Every change goes in without Apply, also on Connect. Conflicts are still left alone", kind = "bool", default = false },
 	{ key = "connect_source", label = "On Connect, take data from", hint = "Server = files on disk go into Studio. Studio = Studio scripts are written to disk", kind = "choice", options = { "server", "studio" }, labels = { server = "Server", studio = "Studio" }, default = "server" },
-	{ key = "port", label = "Server port", hint = "Must match `xenon serve --port` (default 34872)", kind = "number", default = 34872, min = 1, max = 65535 },
+	{ key = "auto_connect", label = "Connect automatically", hint = "Only in places listed in the project's placeIds. Changes still wait for Apply", kind = "bool", default = false },
+	{ key = "port", label = "Server port", hint = "Must match `xenon serve --port`. Each published place keeps its own", kind = "number", default = 34872, min = 1, max = 65535 },
 	{ key = "auto_apply", label = "Apply small changes automatically", hint = "Off = every change waits for Apply", kind = "bool", default = true },
 	{ key = "auto_apply_limit", label = "Ask first above this many changes", hint = "Bigger batches always wait for Apply", kind = "number", default = 20, min = 1, max = 5000 },
 	{ key = "poll_seconds", label = "Check for changes every (seconds)", hint = "Lower = faster updates, a bit more work", kind = "number", default = 0.5, min = 0.1, max = 10 },
@@ -109,10 +115,29 @@ local function load_settings()
 			settings[item.key] = item.default
 		end
 	end
+
+	local place_port = game.PlaceId ~= 0 and plugin:GetSetting(PORT_KEY .. game.PlaceId)
+	if type(place_port) == "number" then
+		settings.port = place_port
+	end
+	if launch then
+		settings.port = launch.port
+		settings.auto_accept = true
+		settings.connect_source = "server"
+	end
 end
 
 local function save_settings()
-	plugin:SetSetting(SETTINGS_KEY, settings)
+	if launch then
+		return -- those settings are for this run only
+	end
+	local saved = table.clone(settings)
+	if game.PlaceId ~= 0 then
+		-- the port belongs to this place, the shared one (unpublished places) stays as it was
+		plugin:SetSetting(PORT_KEY .. game.PlaceId, settings.port)
+		saved.port = (plugin:GetSetting(SETTINGS_KEY) or {}).port
+	end
+	plugin:SetSetting(SETTINGS_KEY, saved)
 end
 
 local function base_url()
@@ -1448,6 +1473,23 @@ plugin.Unloading:Connect(function()
 end)
 
 disconnect()
+
+-- connect without the button. only the edit place: plugins also load in the play server and client
+-- setting auto_connect: only a place the project names in placeIds, so it can't sync into the wrong game
+task.spawn(function()
+	if not RunService:IsEdit() or not (launch or settings.auto_connect) then
+		return
+	end
+	local first_loop = loop_id -- moves when someone presses Connect / Disconnect
+	while not unloading and not connected and loop_id == first_loop do
+		local info = request("GET", "/info")
+		if info and loop_id == first_loop and (launch or table.find(info.placeIds or {}, game.PlaceId)) then
+			connect()
+			return
+		end
+		task.wait(launch and 0.5 or 3)
+	end
+end)
 
 -- while not connected, ask the port which project is there so Connect never surprises you
 task.spawn(function()

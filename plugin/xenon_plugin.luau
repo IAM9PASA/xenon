@@ -26,6 +26,7 @@ local tree = require(script.tree)({
 	end,
 	yield = task.wait,
 })
+local make_team = require(script.team)
 
 
 -- VARIABLES -------------------------
@@ -37,6 +38,8 @@ local SETTINGS_KEY = "xenon_settings"
 local SETTING_LIST = {
 	{ key = "auto_accept", label = "Auto-accept (never ask)", hint = "Every change goes in without Apply, also on Connect. Conflicts are still left alone", kind = "bool", default = false },
 	{ key = "connect_source", label = "On Connect, take data from", hint = "Server = files on disk go into Studio. Studio = Studio scripts are written to disk", kind = "choice", options = { "server", "studio" }, labels = { server = "Server", studio = "Studio" }, default = "server" },
+	{ key = "team_mode", label = "Team mode (two-way sync)", hint = "Everyone in one Team Create place. Scripts added, edited or deleted in Studio reach your files too", kind = "bool", default = false },
+	{ key = "team_ask_deletes", label = "Team: ask above this many deletes", hint = "More files than this deleted in Studio at once wait for Apply", kind = "number", default = 10, min = 0, max = 5000 },
 	{ key = "port", label = "Server port", hint = "Must match `xenon serve --port` (default 34872)", kind = "number", default = 34872, min = 1, max = 65535 },
 	{ key = "auto_apply", label = "Apply small changes automatically", hint = "Off = every change waits for Apply", kind = "bool", default = true },
 	{ key = "auto_apply_limit", label = "Ask first above this many changes", hint = "Bigger batches always wait for Apply", kind = "number", default = 20, min = 1, max = 5000 },
@@ -78,7 +81,18 @@ local server_ok = true -- false while the server does not answer
 local loop_id = 0 -- bumps on connect / disconnect so an old poll loop stops
 local diff_token = nil -- newest diff request, older answers are dropped
 
+-- team mode (plugin/team.luau). team_sync is nil when connected the normal way
+local team = nil -- the module, built once
+local team_sync = nil
+local team_scripts = {} -- every script in the mapped services
+local team_links = {} -- connections that keep team_scripts current
+local team_approved = nil -- review the user applied, the poll loop runs it
+local team_scanned = 0
+local team_shown = "" -- what the list shows, so it is not rebuilt every second
+local team_error = nil
+
 local DIFF_MAX_ROWS = 600
+local TEAM_SCAN_SECONDS = 1
 
 local toolbar = plugin:CreateToolbar("Xenon")
 local toggle_button = toolbar:CreateButton("Xenon", "Sync files from disk into Studio", "")
@@ -289,6 +303,17 @@ corner(diff_list)
 make("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder }, diff_list)
 make("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4), PaddingRight = UDim.new(0, 8) }, diff_list)
 
+-- team mode conflicts: pick a side, for this script or for every conflict
+local choice_bar = make("Frame", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, 66), BackgroundTransparency = 1, Visible = false }, diff_page)
+local choice_all = make("TextButton", { Size = UDim2.new(1, 0, 0, 22), BackgroundTransparency = 1, Font = Enum.Font.BuilderSansMedium, TextSize = 14, TextColor3 = COLOR.dim, TextXAlignment = Enum.TextXAlignment.Left, Text = "" }, choice_bar)
+local choice_buttons = make("Frame", { Position = UDim2.fromOffset(0, 28), Size = UDim2.new(1, 0, 0, 36), BackgroundTransparency = 1 }, choice_bar)
+make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 8) }, choice_buttons)
+local choose_studio = button("Use Studio", COLOR.blue, choice_buttons)
+local choose_disk = button("Use my file", COLOR.green, choice_buttons)
+local choice_entry = nil -- conflict the page is about
+local choice_every = false
+local choice_list = {} -- all conflicts right now
+
 -- status ---------------------------------
 
 local function set_status(state: string, title: string, sentence: string)
@@ -340,7 +365,8 @@ local open_diff -- defined below, needs the server + studio helpers
 
 -- entry given (a script) -> the row is clickable and opens its diff
 local function add_row(tag: string, color: Color3, key: string, order: number, entry)
-	local clickable = entry ~= nil and not entry.folder and not entry.model and not entry.reason
+	local conflict = entry ~= nil and entry.pair ~= nil and tag == "CONFLICT" -- team mode: opens the choice
+	local clickable = entry ~= nil and (conflict or not entry.folder and not entry.model and not entry.reason)
 	local row = make(clickable and "TextButton" or "Frame", {
 		Size = UDim2.new(1, 0, 0, 20),
 		BackgroundColor3 = COLOR.line,
@@ -415,6 +441,10 @@ local function refresh_buttons()
 		secondary_button.Text = "Cancel"
 		secondary_button.BackgroundColor3 = COLOR.grey
 		secondary_button.Visible = true
+	elseif connected and team_sync then
+		primary_button.Text = "Disconnect"
+		primary_button.BackgroundColor3 = COLOR.grey
+		secondary_button.Visible = false
 	elseif connected then
 		primary_button.Text = "Disconnect"
 		primary_button.BackgroundColor3 = COLOR.grey
@@ -510,7 +540,18 @@ local function diff_row(order: number, number_text: string, code: string, style)
 	label.TextWrapped = false
 end
 
+local function paint_choice()
+	local count = #choice_list
+	choice_bar.Visible = choice_entry ~= nil
+	diff_list.Size = UDim2.new(1, 0, 1, choice_entry and -118 or -46)
+	choice_all.Visible = count > 1
+	choice_all.Text = `{choice_every and "☑" or "☐"}  Do the same for all {count} conflicts`
+end
+
 function open_diff(entry, tag: string, color: Color3)
+	choice_entry = entry.pair and tag == "CONFLICT" and entry or nil
+	choice_every = false
+	paint_choice()
 	for _, child in diff_list:GetChildren() do
 		if child:IsA("GuiObject") then
 			child:Destroy()
@@ -525,7 +566,12 @@ function open_diff(entry, tag: string, color: Color3)
 	local token = {}
 	diff_token = token
 	local result, err
-	if tag == "DELETE" or entry.folder or (entry.pull and not entry.exists) then
+	if entry.pair and not entry.exists then
+		result = { [entry.key] = "" } -- team mode: no file on this computer
+	elseif entry.model then
+		diff_sub.Text = entry.reason or ""
+		return
+	elseif not entry.pair and tag == "DELETE" or entry.folder or (entry.pull and not entry.exists) then
 		result = { [entry.key] = "" } -- no file on disk
 	else
 		result, err = request("POST", "/sources", { keys = { entry.key } })
@@ -541,10 +587,13 @@ function open_diff(entry, tag: string, color: Color3)
 
 	local inst = find(entry.path)
 	local studio = inst and inst:IsA("LuaSourceContainer") and inst.Source or ""
-	local edits = if entry.pull then diff.lines(disk, studio) else diff.lines(studio, disk)
+	local to_disk = entry.pull or tag == "TO DISK" or tag == "NEW FILE" or tag == "TO TRASH" or choice_entry
+	local edits = if to_disk then diff.lines(disk, studio) else diff.lines(studio, disk)
 	local added, removed = diff.count(edits)
 
-	if entry.pull then
+	if entry.pair then
+		diff_sub.Text = `{entry.reason or tag}  ·  +{added}  -{removed}  ·  {to_disk and "red = my file, green = Studio" or "red = Studio now, green = my file"}`
+	elseif entry.pull then
 		diff_sub.Text = entry.exists and `{tag}  ·  +{added}  -{removed}  ·  red = file now, green = Studio`
 			or `{tag}  ·  new file, {added} lines from Studio`
 	elseif tag == "DELETE" then
@@ -1085,7 +1134,14 @@ local function set_auto(on: boolean)
 	save_settings()
 	paint_auto()
 	-- turning it on while a sync review waits: apply it now (pull reviews still wait, they write files)
-	if on and pending and not pending.pull then
+	if on and pending and pending.team then
+		if #pending.trash <= settings.team_ask_deletes then
+			team_approved = pending
+			pending = nil
+			refresh_buttons()
+			set_status("busy", "Applying…", "")
+		end
+	elseif on and pending and not pending.pull then
 		local plan = pending
 		pending = nil
 		refresh_buttons()
@@ -1098,7 +1154,285 @@ end
 
 local poll_loop
 
+-- team mode ------------------------------------
+
+local function lost_server(err)
+	server_ok = false
+	set_live("lost")
+	set_status("error", "Lost the server", `Retrying… is \`xenon serve\` still running?\n{err}`)
+end
+
+local function read_script(inst)
+	local source = inst.Source
+	pcall(function()
+		source = ScriptEditorService:GetEditorSource(inst) -- what an open editor shows, Source can lag behind it
+	end)
+	if inst:IsA("BaseScript") then
+		return source, not inst.Enabled, inst.RunContext.Name
+	end
+	return source, nil, nil
+end
+
+-- compare-and-swap: false when the script is not what we planned against (someone is typing in it)
+local function write_script(inst, old_hash: string?, source: string): boolean
+	local wrote = false
+	local ok, err = pcall(function()
+		ScriptEditorService:UpdateSourceAsync(inst, function(old)
+			wrote = old_hash == nil or checksum(old) == old_hash
+			return if wrote then source else nil
+		end)
+	end)
+	if not ok then
+		warn(`[xenon] could not write {inst:GetFullName()}: {err}`)
+	end
+	return ok and wrote
+end
+
+local function make_team_module()
+	return make_team({
+		root = game,
+		tree = tree,
+		checksum = checksum,
+		yield = task.wait,
+		read = read_script,
+		write = write_script,
+		build_model = build_model,
+		sync_models = function()
+			return settings.sync_models
+		end,
+		set_props = function(inst, disabled, run_context)
+			if inst:IsA("BaseScript") then
+				inst.Enabled = not disabled
+				pcall(function()
+					inst.RunContext = (Enum.RunContext :: any)[run_context]
+				end)
+			end
+		end,
+		scripts = function()
+			local out = {}
+			for inst in team_scripts do
+				if inst:IsDescendantOf(game) then
+					table.insert(out, inst)
+				else
+					team_scripts[inst] = nil -- DescendantAdded brings it back after an undo
+				end
+			end
+			return out
+		end,
+		record = function(fn)
+			local recording = ChangeHistoryService:TryBeginRecording("Xenon team sync")
+			local ok, err = pcall(fn)
+			if recording then
+				ChangeHistoryService:FinishRecording(recording, Enum.FinishRecordingOperation.Commit)
+			end
+			if not ok then
+				error(err, 0)
+			end
+		end,
+		request = function(method, path, body)
+			return request(method, path, body)
+		end,
+	})
+end
+
+local function untrack_scripts()
+	for _, link in team_links do
+		link:Disconnect()
+	end
+	table.clear(team_links)
+	table.clear(team_scripts)
+end
+
+-- listens instead of walking the whole place every second
+local function track_scripts(roots)
+	untrack_scripts()
+	local hooked = {}
+	for _, path in roots do
+		local inst = not hooked[path[1]] and service(path[1])
+		if inst then
+			hooked[path[1]] = true
+			table.insert(team_links, inst.DescendantAdded:Connect(function(child)
+				if SCRIPT_CLASSES[child.ClassName] then
+					team_scripts[child] = true
+				end
+			end))
+			for _, child in inst:GetDescendants() do
+				if SCRIPT_CLASSES[child.ClassName] then
+					team_scripts[child] = true
+				end
+			end
+		end
+	end
+end
+
+local function team_open(): boolean
+	team = team or make_team_module()
+	set_status("busy", "Comparing…", "Checking the scripts in this place against your files.")
+	local fresh = team.new(game.PlaceId)
+	local snapshot, err = fresh:open()
+	if not snapshot then
+		lost_server(err)
+		return false
+	end
+	team_sync = fresh
+	version = snapshot.version
+	session = snapshot.session
+	server_ok = true
+	pending = nil
+	team_approved = nil
+	team_scanned = 0
+	team_shown = ""
+	table.clear(conflict_keys)
+	table.clear(skipped_keys)
+	set_live("live")
+	track_scripts(snapshot.roots)
+	refresh_buttons()
+	return true
+end
+
+local function show_team_plan(plan)
+	choice_list = plan.conflicts
+	clear_list()
+	set_chip(chip_update, #plan.to_disk, "to disk")
+	set_chip(chip_new, #plan.to_studio, "to Studio")
+	set_chip(chip_conflict, #plan.conflicts, #plan.conflicts == 1 and "conflict" or "conflicts")
+	set_chip(chip_kept, #plan.skip, "not synced")
+	set_chip(chip_remove, #plan.trash + #plan.remove, "delete")
+
+	local order = 0
+	local function rows(items, color, tag_of)
+		for _, item in items do
+			order += 1
+			if order <= 150 then
+				add_row(tag_of(item), color, item.key, order, item)
+			end
+		end
+	end
+	rows(plan.conflicts, COLOR.red, function()
+		return "CONFLICT"
+	end)
+	rows(plan.trash, COLOR.red, function()
+		return "TO TRASH"
+	end)
+	rows(plan.remove, COLOR.red, function()
+		return "DELETE"
+	end)
+	rows(plan.to_disk, COLOR.blue, function(item)
+		return item.exists and "TO DISK" or "NEW FILE"
+	end)
+	rows(plan.to_studio, COLOR.green, function(item)
+		return item.item and "UPDATE" or "NEW"
+	end)
+	rows(plan.skip, COLOR.dim, function()
+		return "SKIPPED"
+	end)
+	if order > 150 then
+		add_row("", COLOR.dim, `… and {order - 150} more`, order)
+	end
+end
+
+local function show_team_review(plan)
+	pending = plan
+	local count = team.count(plan)
+	local title = count == 1 and "1 change ready" or `{count} changes ready`
+	if #plan.trash > settings.team_ask_deletes then
+		set_status("review", `{#plan.trash} scripts deleted in Studio`, "Apply moves your files to .xenon/trash. Cancel keeps them and lets you choose one by one.")
+	elseif team_sync.first and not team_sync.live then
+		set_status("review", title, "First time with this place: the place wins. Files that get replaced are kept in .xenon/trash. Click a script for its diff.")
+	else
+		set_status("review", title, "Your files changed a lot. Apply puts them into the place, for the whole team.")
+	end
+	show_team_plan(plan)
+	refresh_buttons()
+	widget.Enabled = true
+end
+
+local function show_team_state(plan)
+	table.clear(conflict_keys)
+	for i = 1, team_sync:behind(plan) do
+		conflict_keys[i] = true
+	end
+	local did = team.count(plan)
+	local parts = {}
+	for _, list in { plan.conflicts, plan.skip } do
+		for _, action in list do
+			table.insert(parts, action.key .. action.pair)
+		end
+	end
+	local shown = table.concat(parts, "\n")
+	if did == 0 and shown == team_shown then
+		return -- nothing new: rows stay clickable
+	end
+	team_shown = shown
+	if #plan.conflicts > 0 then
+		set_status("review", `{#plan.conflicts} to choose`, "Click one, then pick Studio's version or your file. Everything else keeps syncing.")
+	else
+		set_status("ok", "Team sync on", "Studio and your files match. Scripts anyone adds, edits or deletes come in by themselves.")
+	end
+	show_team_plan(plan)
+	refresh_buttons()
+end
+
+local function team_tick(result, my_id: number)
+	team_sync:changes(result.changes or {})
+	version = result.version
+	if not team_approved and #(result.changes or {}) == 0 and os.clock() - team_scanned < TEAM_SCAN_SECONDS then
+		return
+	end
+	local sync = team_sync
+	sync:scan(os.clock()) -- may yield in a big place
+	if loop_id ~= my_id or team_sync ~= sync then
+		return
+	end
+	team_scanned = os.clock()
+	local plan = sync:plan(os.clock())
+	if team_approved then
+		plan = team.limit(plan, team_approved)
+		team_approved = nil
+	elseif
+		sync:needs_review(plan, {
+			changes = settings.auto_apply_limit,
+			deletes = settings.team_ask_deletes,
+			auto_accept = settings.auto_accept,
+			auto_apply = settings.auto_apply,
+		})
+	then
+		show_team_review(plan)
+		return
+	end
+
+	local ok, err, counts = sync:run(plan)
+	if loop_id ~= my_id or team_sync ~= sync then
+		return
+	end
+	if not ok then
+		lost_server(err)
+		return
+	end
+	if counts.written + counts.trashed + counts.sent + counts.removed > 0 then
+		log(`team: {counts.written} to disk, {counts.trashed} to trash, {counts.sent} to Studio, {counts.removed} removed in Studio`)
+	elseif team.count(plan) == 0 and not plan.waiting then
+		applied_version = version
+	end
+	show_team_state(plan)
+end
+
+local function choose_side(side: string)
+	local entry = choice_entry
+	if not entry or not team_sync then
+		return
+	end
+	team_sync:choose(choice_every and choice_list or { entry }, side)
+	team_scanned = 0
+	choice_entry = nil
+	diff_token = nil
+	show_page("main")
+end
+
 local function full_sync()
+	if team_sync or settings.team_mode then
+		return team_open()
+	end
 	local snapshot, err = request("GET", "/snapshot")
 	if not snapshot then
 		server_ok = false
@@ -1136,10 +1470,12 @@ local function connect()
 	server_ok = true
 	session = info.session
 	project = { name = info.name, folder = info.folder }
-	log(`connected to "{info.name}"{info.folder and " (" .. info.folder .. ")" or ""}, data from {settings.connect_source}`)
+	log(`connected to "{info.name}"{info.folder and " (" .. info.folder .. ")" or ""}, {settings.team_mode and "team mode" or "data from " .. settings.connect_source}`)
 	loop_id += 1
 	refresh_buttons()
-	if settings.connect_source == "studio" then
+	if settings.team_mode then
+		full_sync()
+	elseif settings.connect_source == "studio" then
 		-- studio is the source: review studio -> disk first. live sync then starts from the server's
 		-- current version, so files that only exist on disk are not pushed into studio on connect
 		version = info.version or 0
@@ -1154,6 +1490,10 @@ end
 local function disconnect()
 	connected = false
 	pending = nil
+	team_sync = nil
+	team_approved = nil
+	choice_entry = nil
+	untrack_scripts()
 	session = nil
 	project = nil
 	loop_id += 1
@@ -1212,6 +1552,18 @@ function poll_loop(my_id: number)
 			continue
 		end
 		if pending then
+			continue
+		end
+		if team_sync then
+			local ok, problem = pcall(team_tick, result, my_id)
+			if not ok and problem ~= team_error then
+				warn(`[xenon] team sync: {problem}`)
+				set_status("error", "Team sync failed", `Trying again every second. See Output.\n{problem}`)
+			end
+			if ok and team_error then
+				team_shown = "?" -- repaint after an error
+			end
+			team_error = not ok and problem or nil
 			continue
 		end
 
@@ -1318,6 +1670,11 @@ local function build_settings_page()
 				else
 					settings[item.key] = not settings[item.key]
 					save_settings()
+					if item.key == "team_mode" and connected then
+						disconnect() -- the two modes don't mix in one connection
+						set_status("off", "Not connected", `Team mode is {settings.team_mode and "on" or "off"} now. Press Connect.`)
+						return
+					end
 				end
 				paint()
 			end)
@@ -1354,6 +1711,11 @@ local function build_settings_page()
 			settings[item.key] = item.default
 		end
 		save_settings()
+		paint_auto()
+		if team_sync then
+			disconnect() -- reset turned team mode off
+			return
+		end
 		build_settings_page()
 	end)
 end
@@ -1407,6 +1769,11 @@ primary_button.MouseButton1Click:Connect(function()
 		refresh_buttons()
 		set_status("busy", "Writing files…", "")
 		apply_pull(plan)
+	elseif pending and pending.team then
+		team_approved = pending
+		pending = nil
+		refresh_buttons()
+		set_status("busy", "Applying…", "")
 	elseif pending then
 		local plan = pending
 		pending = nil
@@ -1430,6 +1797,16 @@ secondary_button.MouseButton1Click:Connect(function()
 		end
 		return
 	end
+	if pending.team then
+		if team_sync then
+			team_sync:hold(pending)
+		end
+		pending = nil
+		team_shown = "?"
+		team_scanned = 0
+		refresh_buttons()
+		return
+	end
 	if not pending.pull then
 		-- skipped sync changes: studio does not match those files until they change again or a full sync
 		each_change(pending, function(key)
@@ -1442,8 +1819,20 @@ secondary_button.MouseButton1Click:Connect(function()
 	refresh_buttons()
 end)
 
+choice_all.MouseButton1Click:Connect(function()
+	choice_every = not choice_every
+	paint_choice()
+end)
+choose_studio.MouseButton1Click:Connect(function()
+	choose_side("studio")
+end)
+choose_disk.MouseButton1Click:Connect(function()
+	choose_side("disk")
+end)
+
 plugin.Unloading:Connect(function()
 	connected = false
+	untrack_scripts()
 	unloading = true
 end)
 

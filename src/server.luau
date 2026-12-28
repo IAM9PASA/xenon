@@ -4,8 +4,10 @@
 --   GET  /info              { name, placeIds, version, session, scripts, folder }
 --   GET  /snapshot          { version, entries = [{ key, path, class, hash, disabled, folder }] }   no sources
 --   POST /sources {keys}    { [key] = source | model tree | true (folder) }
+--   POST /pull {items}      studio scripts -> files, see src/pull.luau
+--   POST /team {...}        team mode: base, writes, trash, see src/team.luau
 --   GET  /changes?since=N   { version, resync?, changes = [{ version, kind, entry(+source) }] }
--- there is no delete endpoint: removed files are reported as "remove" and the plugin keeps the instance
+-- files removed on disk are reported as "remove", the plugin decides. only team mode takes files away (to .xenon/trash)
 -- models (.rbxm / .model.json / .txt) come back from /sources as instance trees, scripts as source strings
 
 -- SERVICES -------------------------
@@ -21,6 +23,7 @@ local datetime = require("@lune/datetime")
 
 local mapping = require("./mapping")
 local pull = require("./pull")
+local team = require("./team")
 
 
 -- VARIABLES -------------------------
@@ -36,6 +39,8 @@ local version = 0
 local session = tostring(os.time()) .. "-" .. tostring(math.random(100000, 999999)) -- new id every server start
 local log = {} -- { version, kind, entry }
 local missing = {} -- key -> { entry, scans }: gone from disk, not reported yet
+local team_state = nil -- .xenon/team.json, loaded when a team mode plugin connects
+local locked_cache = {} -- file -> may not be written by team mode (reset by every rescan)
 local plugin_state = nil -- last state a connected plugin reported with its poll (see plugin_info)
 local PLUGIN_TIMEOUT = 10 -- seconds without a poll before the plugin counts as disconnected (plus 2x its poll interval)
 
@@ -55,6 +60,17 @@ local function index(list)
 	return map
 end
 
+-- wally packages, data modules: team mode never writes these files
+local function is_locked(entry): boolean?
+	if entry.folder or entry.model or not entry.file then
+		return nil
+	end
+	if locked_cache[entry.file] == nil then
+		locked_cache[entry.file] = team.locked(project, entry) ~= nil
+	end
+	return locked_cache[entry.file] or nil
+end
+
 local function public(entry, with_source: boolean?)
 	return {
 		key = entry.key,
@@ -66,6 +82,7 @@ local function public(entry, with_source: boolean?)
 		folder = entry.folder,
 		model = entry.model ~= nil or nil,
 		data = entry.data,
+		locked = is_locked(entry),
 		source = with_source and entry.source or nil,
 		tree = with_source and entry.model or nil,
 	}
@@ -80,6 +97,7 @@ local function record(kind: string, entry)
 end
 
 local function rescan()
+	locked_cache = {}
 	local fresh = index(mapping.snapshot(project, cache))
 
 	local changed = {}
@@ -256,6 +274,48 @@ local function handle(request)
 		return json(result)
 	end
 
+	if path == "/team" and request.method == "POST" then
+		local ok, body = pcall(serde.decode, "json", request.body)
+		if not ok or type(body) ~= "table" or type(body.place) ~= "number" then
+			return json({ error = "expected { place = id, ... }" }, 400)
+		end
+		team_state = team_state or team.load(project)
+		if body.open then
+			team.open(project, team_state, body.place)
+			return json({ base = team_state.base })
+		end
+		if team_state.place ~= body.place then
+			return json({ error = "open this place first" }, 409)
+		end
+		for key, value in body.base or {} do
+			team_state.base[key] = value or nil
+		end
+		for _, item in body.backup or {} do
+			local file = team.backup(project, `{project.base_dir}/studio/{item.key}.luau`, item.source)
+			print(`[xenon] team: Studio's version of {item.key} kept in {file}`)
+		end
+		local result = { written = {}, trashed = {}, refused = {} }
+		if body.trash or body.write then
+			rescan() -- what the plugin planned against is checked with the files as they are now
+			local before = current
+			result = team.run(project, current, body, team_state)
+			for key, file in result.trashed do
+				print(`[xenon] team: {key} was deleted in Studio, file moved to {file}`)
+				record("remove", before[key]) -- known on purpose, no grace time
+				current[key] = nil
+			end
+			for key, file in result.written do
+				print(`[xenon] team: {key} -> {file}`)
+			end
+			rescan()
+			for key in result.written do
+				team_state.wrote[key] = current[key] and current[key].hash
+			end
+		end
+		team.save(project, team_state)
+		return json(result)
+	end
+
 	if path == "/changes" then
 		local since = tonumber(request.query and request.query.since) or 0
 		local oldest = log[1] and log[1].version or version + 1
@@ -289,6 +349,8 @@ function server.init(project_file: string)
 	log = {}
 	missing = {}
 	plugin_state = nil
+	team_state = nil
+	locked_cache = {}
 	session = tostring(os.time()) .. "-" .. tostring(math.random(100000, 999999))
 	current = index(mapping.snapshot(project, cache))
 end

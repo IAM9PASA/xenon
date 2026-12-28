@@ -123,12 +123,15 @@ end
 local function cached(file: string, cache, build, stamp: number?)
 	stamp = stamp or stamp_of(fs.metadata(file))
 	local hit = cache[file]
-	if hit and hit.stamp == stamp then
+	if hit and hit.stamp == stamp and not hit.fresh then
 		return hit
 	end
 	local contents = fs.readFile(file)
 	local fresh = build(contents)
 	fresh.stamp = stamp
+	-- read right after it was written: a second save in the same clock tick has the same stamp,
+	-- so read it once more next time
+	fresh.fresh = datetime.now().unixTimestampMillis - stamp < 100 or nil
 	cache[file] = fresh
 	return fresh
 end
@@ -332,8 +335,8 @@ function scan(dir: string, path: { string }, out, cache, names, info)
 
 	for _, name in names do
 		local item = info[name]
-		if not item then
-			continue -- gone between readDir and metadata
+		if not item or name == ".xenon" then
+			continue -- gone between readDir and metadata, or team mode's own folder (trash)
 		end
 		local full = dir .. "/" .. name
 		if item.dir and wally_index then

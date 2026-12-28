@@ -233,4 +233,8 @@ function pull.run(project, current, items, dry: boolean)
 	return { written = written, refused = refused }
 end
 
+-- shared with team mode (src/team.luau)
+pull.writable_dir = writable_dir
+pull.write_source = write_source
+
 return pull

@@ -13,7 +13,8 @@
 --
 -- deps = {
 --   cwd, message: string?, check: boolean, mine: boolean,
---   exec = (args, options: { cwd, env?, stdin? }) -> { ok, code, stdout, stderr }   runs git
+--   exec = (args, options: { cwd, env? }) -> { ok, code, stdout, stderr }   runs git
+--          (no stdin: lune on windows sometimes delivers it empty, so text goes through files in .git)
 --   info = () -> table?      GET /info?rescan=1 of the running server, nil when there is none
 --   sleep = (seconds) -> (), print = (text) -> (),
 -- }
@@ -68,7 +69,7 @@ function commit.run(deps): boolean
 
 	local function git(args: { string }, options)
 		options = options or {}
-		return deps.exec(args, { cwd = top, env = options.env, stdin = options.stdin })
+		return deps.exec(args, { cwd = top, env = options.env })
 	end
 	-- for steps that only fail when something is really wrong
 	local function must(args: { string }, options): string
@@ -176,6 +177,14 @@ function commit.run(deps): boolean
 		return commit.parse_raw(must({ "diff-tree", "-r", "-z", "--raw", "--no-renames", from, to }))
 	end
 
+	local function with_file(text: string, use: (file: string) -> any): any
+		local file = git_dir .. "/xenon-text"
+		fs.writeFile(file, text)
+		local out = use(file)
+		fs.removeFile(file)
+		return out
+	end
+
 	-- three-way merge of blobs. ours: lines that clash keep mine. nil = clash (or not text)
 	local function merge(mine: string, base: string?, theirs: string, ours: boolean): string?
 		local files = {}
@@ -191,7 +200,12 @@ function commit.run(deps): boolean
 		for _, file in files do
 			fs.removeFile(file)
 		end
-		return result.ok and trim(must({ "hash-object", "-w", "--stdin" }, { stdin = result.stdout })) or nil
+		if not result.ok then
+			return nil
+		end
+		return with_file(result.stdout, function(file)
+			return trim(must({ "hash-object", "-w", "--no-filters", file }))
+		end)
 	end
 
 	-- what to do with the files GitHub changed since base
@@ -263,7 +277,7 @@ function commit.run(deps): boolean
 
 	-- the index is at GitHub's commit now: put the taken files into it and into the folder
 	local function take_files(files)
-		local lines, paths = {}, {}
+		local added, paths = {}, {}
 		for _, path in sorted_keys(files) do
 			local file = files[path]
 			if file.mode == GONE then
@@ -277,13 +291,16 @@ function commit.run(deps): boolean
 					dir = dir:match("^(.*)/")
 				end
 			else
-				table.insert(lines, `{file.mode} {file.sha}\t{path}\0`)
-				table.insert(paths, path .. "\0")
+				table.insert(added, "--cacheinfo")
+				table.insert(added, `{file.mode},{file.sha},{path}`)
+				table.insert(paths, path)
 			end
 		end
-		if #paths > 0 then
-			must({ "update-index", "-z", "--add", "--replace", "--index-info" }, { stdin = table.concat(lines) })
-			must({ "checkout-index", "-f", "-z", "--stdin" }, { stdin = table.concat(paths) })
+		-- a few at a time: windows allows 32 KB per command
+		for i = 1, #paths, 50 do
+			local last = math.min(i + 49, #paths)
+			must(table.move(added, i * 2 - 1, last * 2, 4, { "update-index", "--add", "--replace" }))
+			must(table.move(paths, i, last, 4, { "checkout-index", "-f", "--" }))
 		end
 	end
 
@@ -441,7 +458,9 @@ function commit.run(deps): boolean
 				if #included > 0 then
 					message ..= "\n\nAlso in here:\n- " .. table.concat(included, "\n- ")
 				end
-				local result = git({ "commit", "-q", "-F", "-" }, { stdin = message .. "\n" })
+				local result = with_file(message .. "\n", function(file)
+					return git({ "commit", "-q", "-F", file })
+				end)
 				if not result.ok then
 					if plan then
 						git({ "reset", "-q", head :: string })

@@ -26,7 +26,7 @@ local function exec(args, options)
 	for key, value in options.env or {} do
 		env[key] = value
 	end
-	return process.exec("git", args, { cwd = options.cwd, env = env, stdio = options.stdin and { stdin = options.stdin } or nil })
+	return process.exec("git", args, { cwd = options.cwd, env = env })
 end
 
 local function git(dir: string, ...): string
@@ -330,6 +330,16 @@ write("a", "src/big.json", table.concat(big, "\n"))
 run("a")
 write("c", "src/big.json", read("c", "src/big.json"):gsub('"item 11000": 11000', "c"))
 check("big data file: merged", run("c") and on_github("src/big.json"):find("  a\n", 1, true) ~= nil and on_github("src/big.json"):find("  c,", 1, true) ~= nil)
+
+-- many files from github at once
+fresh()
+for i = 1, 120 do
+	write("a", `assets/{i} file.txt`, `{i}\n`)
+end
+run("a", { message = "shop: ร้านค้าใหม่" })
+write("c", "src/other.luau", "return 9\n")
+check("120 files taken", run("c") and read("c", "assets/120 file.txt") == "120\n" and read("c", "assets/1 file.txt") == "1\n" and git("c", "status", "--porcelain") == "")
+check("thai message", git("c", "log", "-2", "--format=%s") == "work of c\nshop: ร้านค้าใหม่")
 
 -- repository shapes -------------------------
 

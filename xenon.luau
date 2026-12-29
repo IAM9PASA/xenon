@@ -410,11 +410,7 @@ local function run_commit()
 			return (get_info(port, true))
 		end,
 		exec = function(git_args, options)
-			return process.exec("git", git_args, {
-				cwd = options.cwd,
-				env = options.env,
-				stdio = options.stdin and { stdin = options.stdin } or nil,
-			})
+			return process.exec("git", git_args, options)
 		end,
 		sleep = task.wait,
 		print = print,

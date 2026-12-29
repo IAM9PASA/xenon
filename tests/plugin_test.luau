@@ -285,9 +285,13 @@ local function load_file(path: string, extra)
 	return luau.load(fs.readFile(path), { debugName = path, environment = env })
 end
 
-local function start_plugin()
+local function start_plugin(headless_port: number?)
 	load_file("plugin/xenon_plugin.luau", {
-		script = { checksum = "src/checksum.luau", diff = "src/diff.luau", tree = "plugin/tree.luau", team = "plugin/team.luau" },
+		script = { checksum = "src/checksum.luau", diff = "src/diff.luau", tree = "plugin/tree.luau", team = "plugin/team.luau",
+			GetAttribute = function(_, name)
+				return name == "headless_port" and headless_port or nil
+			end,
+		},
 		require = function(path)
 			return load_file(path)()
 		end,
@@ -510,6 +514,31 @@ check("disconnected", shows("Not connected"))
 for _, text in warnings do
 	check("no warning: " .. tostring(text), false)
 end
+unloading:Fire()
+
+-- 3. headless: connects and applies with nobody clicking -------------------------
+
+table.clear(buttons)
+table.clear(warnings)
+write("src/main.server.luau", "print('headless')")
+server.init(ROOT .. "/default.project.json")
+local installed = { port = 1234, team_mode = true, connect_source = "studio" }
+saved = installed
+server_up = false
+start_plugin(34899)
+task.wait(2.5)
+check("headless: says it waits, once", #warnings == 1 and tostring(warnings[1]):find("34899", 1, true) ~= nil)
+server_up = true
+check("headless: connects and applies by itself", wait_for(function()
+	return sss:FindFirstChild("main").Source == "print('headless')"
+end))
+write("src/later.luau", "return 1")
+check("headless: live file", wait_for(function()
+	return sss:FindFirstChild("later") ~= nil
+end))
+check("headless: ignores the saved settings", shows("Auto  ON") and read("src/main.server.luau") == "print('headless')")
+click("Auto  ON")
+check("headless: never saves settings", saved == installed)
 unloading:Fire()
 fs.removeDir(ROOT)
 if failures > 0 then

@@ -2,6 +2,7 @@
 -- and installs it into studio's Plugins folder.
 --   xenon build    from a source checkout (also writes Xenon.rbxm in the xenon folder)
 --   xenon plugin   from anywhere, the release exe uses the copy baked into it
+--   xenon plugin --headless   writes a separate file that connects by itself, installs nothing
 
 local fs = require("@lune/fs")
 local roblox = require("@lune/roblox")
@@ -19,7 +20,7 @@ local function plugins_folder(): string
 	error("can't find the Roblox Plugins folder (no LOCALAPPDATA or HOME)")
 end
 
-return function(write_local: boolean?)
+return function(write_local: boolean?, headless: { port: number, out: string }?)
 	local sources = assets.plugin()
 
 	local plugin_script = roblox.Instance.new("Script")
@@ -31,6 +32,13 @@ return function(write_local: boolean?)
 		module.Name = name
 		module.Source = sources[name]
 		module.Parent = plugin_script
+	end
+
+	if headless then
+		plugin_script:SetAttribute("headless_port", headless.port)
+		fs.writeFile(headless.out, roblox.serializeModel({ plugin_script }))
+		print(`[xenon] wrote the headless plugin (port {headless.port}) -> {headless.out}`)
+		return
 	end
 
 	local plugins_dir = plugins_folder()

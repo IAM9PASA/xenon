@@ -179,6 +179,7 @@ Click **Settings** in the plugin. Saved per user, take effect right away.
 xenon init [folder]                     new game project from the template
 xenon serve [project.json] [--port N]   start syncing (default ./default.project.json, port 34872)
 xenon plugin                            install the Studio plugin
+xenon plugin --headless --port N        write xenon-headless.rbxm (--out F): connects by itself, for a Studio without a window
 xenon update [--check]                  update xenon (rokit) + the Studio plugin to the newest release
 xenon commit "message"                  commit everything + push, on top of teammates' commits, no git pull (--check, --mine)
 xenon status [--port N]                 is xenon running on that port, and for which project folder

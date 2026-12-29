@@ -2,6 +2,7 @@
 -- you called it from. the release exe (tools/bundle.luau + lune build) runs in your folder directly.
 --   xenon init [folder]                     new project from template/ (folder must be new or empty)
 --   xenon plugin                            install the studio plugin
+--   xenon plugin --headless --port N [--out F]   plugin file that connects by itself (studio without a window)
 --   xenon status [--port N] [--json] [--wait [--timeout S]]   server + studio sync state (scripts: --json / --wait)
 --   xenon sourcemap [project.json] [--output F] [--watch] [--include-non-scripts]   sourcemap.json for luau-lsp
 --   xenon serve [project.json] [--port N]   sync that project to studio (default: ./default.project.json, port 34872)
@@ -39,6 +40,7 @@ usage:
   xenon init [folder] [--name "Name"]     new game project (default: this folder, must be empty)
   xenon serve [project.json] [--port N]   start syncing (run it in your game folder)
   xenon plugin                            install the studio plugin
+      --headless --port N [--out F]       write a plugin file that connects by itself (default xenon-headless.rbxm)
   xenon status [--port N]                 is a xenon server running on that port, for which project
       --json                              machine-readable: server + plugin state (connected, auto, in_sync)
       --wait [--timeout S]                wait until studio has every file change (exit 1 on timeout, default 30)
@@ -138,6 +140,41 @@ local function init()
 		end
 	end
 	print(table.concat(lines, "\n"))
+end
+
+local function plugin()
+	local headless, port, out = false, nil, "xenon-headless.rbxm"
+	local i = 2
+	while i <= #args do
+		local value = args[i]
+		if value == "--headless" then
+			headless = true
+			i += 1
+		elseif value == "--port" or value == "-p" then
+			port = tonumber(args[i + 1]) or fail("--port needs a number")
+			i += 2
+		elseif value == "--out" or value == "-o" then
+			out = args[i + 1] or fail("--out needs a path")
+			i += 2
+		else
+			fail("usage: xenon plugin [--headless --port N [--out F]]")
+		end
+	end
+	if not headless then
+		if #args > 1 then
+			fail("--port and --out only work with --headless")
+		end
+		require("./src/build")(false)
+		return
+	end
+	-- no default port: it syncs without asking, so the project must be picked on purpose
+	if not port or port % 1 ~= 0 or port < 1 or port > 65535 then
+		fail("--headless needs --port N (1-65535), the port of the xenon serve it should connect to")
+	end
+	if not is_absolute(out) then
+		out = caller_dir .. "/" .. out
+	end
+	require("./src/build")(false, { port = port, out = out })
 end
 
 local function get_info(port: number, rescan: boolean?)
@@ -436,7 +473,7 @@ elseif command == "commit" then
 elseif command == "update" then
 	run_update()
 elseif command == "plugin" then
-	require("./src/build")(false)
+	plugin()
 elseif command == "build" or command == "test" then
 	if assets.bundled then
 		fail(`"{command}" needs the xenon source folder. to install the plugin: xenon plugin`)

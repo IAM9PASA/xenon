@@ -33,6 +33,8 @@ local make_team = require(script.team)
 
 local SOURCE_BATCH = 80
 local SETTINGS_KEY = "xenon_settings"
+-- set only in the file `xenon plugin --headless` writes: connect by itself on this port, nobody is there to click
+local HEADLESS_PORT = script:GetAttribute("headless_port")
 
 -- every setting the Settings page shows. order = page order
 local SETTING_LIST = {
@@ -112,6 +114,9 @@ widget.Title = "Xenon"
 
 local function load_settings()
 	local saved = plugin:GetSetting(SETTINGS_KEY) or {}
+	if HEADLESS_PORT then
+		saved = { port = HEADLESS_PORT, auto_accept = true, icon_decal = 0 }
+	end
 	for _, item in SETTING_LIST do
 		local value = saved[item.key]
 		if item.kind == "number" and type(value) == "number" then
@@ -127,7 +132,9 @@ local function load_settings()
 end
 
 local function save_settings()
-	plugin:SetSetting(SETTINGS_KEY, settings)
+	if not HEADLESS_PORT then -- the installed plugin shares this key
+		plugin:SetSetting(SETTINGS_KEY, settings)
+	end
 end
 
 local function base_url()
@@ -1841,6 +1848,24 @@ plugin.Unloading:Connect(function()
 end)
 
 disconnect()
+
+if HEADLESS_PORT then
+	task.spawn(function()
+		local told = nil
+		while not unloading and not connected do
+			local why = "no xenon serve there yet"
+			if request("GET", "/info") then
+				connect()
+				why = hint.Text -- wrong place
+			end
+			if not connected and why ~= told then
+				told = why
+				warn(`[xenon] headless: not connected to port {HEADLESS_PORT}, trying again. {why}`)
+			end
+			task.wait(2)
+		end
+	end)
+end
 
 -- while not connected, ask the port which project is there so Connect never surprises you
 task.spawn(function()

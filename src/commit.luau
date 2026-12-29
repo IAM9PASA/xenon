@@ -152,17 +152,20 @@ function commit.run(deps): boolean
 
 	-- GIT -------------------------
 
-	local git_dir, index_file
+	local git_dir
 
 	-- this folder as a tree, everything `git add -A` would take. the real index stays as it is
 	local function folder_tree(): string
 		local temp = git_dir .. "/xenon-index"
-		if fs.isFile(index_file) then
-			fs.writeFile(temp, fs.readFile(index_file)) -- keeps git's file times, so only changed files are read
-		elseif fs.isFile(temp) then
+		if fs.isFile(temp) then
 			fs.removeFile(temp)
 		end
 		local env = { GIT_INDEX_FILE = temp }
+		-- a new index knows no file times, so every file is read. a copy of the real one is faster but wrong:
+		-- the copy is newer than a file saved just now, and git then skips an edit that keeps the size
+		if rev("HEAD") then
+			must({ "read-tree", "HEAD" }, { env = env })
+		end
 		must({ "add", "-A" }, { env = env })
 		local tree = trim(must({ "write-tree" }, { env = env }))
 		fs.removeFile(temp)
@@ -308,7 +311,6 @@ function commit.run(deps): boolean
 		end
 		top = (found.stdout:gsub("[\r\n]+$", ""))
 		git_dir = (must({ "rev-parse", "--absolute-git-dir" }):gsub("[\r\n]+$", ""))
-		index_file = git_dir .. "/index"
 
 		for _, name in { "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply" } do
 			local path = `{git_dir}/{name}`

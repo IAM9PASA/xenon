@@ -10,11 +10,12 @@ local commit = require("../src/commit")
 local ROOT = process.cwd:gsub("\\", "/"):gsub("/+$", "") .. "/tests/_commit_fixture"
 
 local failures, checks = 0, 0
+local said = "" -- what the last xenon commit printed
 local function check(label, ok)
 	checks += 1
 	if not ok then
 		failures += 1
-		print("FAIL", label)
+		print("FAIL", label .. "\n" .. said)
 	end
 end
 
@@ -123,7 +124,6 @@ local function fresh()
 end
 
 -- options: team (default true), plugin (overrides), message, check, mine, sleep, exec
-local said = ""
 local function run(dir: string, options): boolean
 	options = options or {}
 	said = ""

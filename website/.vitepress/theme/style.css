@@ -59,3 +59,17 @@ html .vp-doc .mermaid-box foreignObject p {
     min-width: 92px;
   }
 }
+
+/* phones: the workflow picture scrolls sideways, shrunk to the screen nobody can read it */
+.vp-doc .wide-picture {
+  overflow-x: auto;
+}
+.vp-doc .wide-picture img {
+  border-radius: 12px;
+}
+@media (max-width: 640px) {
+  .vp-doc .wide-picture img {
+    max-width: none;
+    width: 960px;
+  }
+}

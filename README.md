@@ -136,7 +136,9 @@ It only writes scripts. It never deletes, renames or moves a file, never overwri
 New scripts are written where their parent is on disk, or inside plain Folders (those folders are created, e.g. `ServerScriptService/services/`). Scripts inside models, tools, UI or Wally packages are skipped and counted.
 A script with child scripts becomes `Name/init.server.luau` with the children inside. Disabled scripts get a `.meta.json`.
 
-### Team mode (two-way sync)
+### Team mode (two-way sync, experimental)
+
+[![A day with the team](website/public/workflow-en.png)](https://iam9pasa.github.io/xenon/guide/team)
 
 For a team in one Team Create place. Everyone runs their own `xenon serve`, turns on **Team mode** in the plugin's Settings and presses **Connect**. Then scripts added, edited or deleted in Studio reach everyone's files by themselves, and file changes reach Studio.
 

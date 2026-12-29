@@ -3,7 +3,7 @@
 Everyone works in **one Team Create place**. Someone adds, edits or deletes a script, and everybody has it: in Studio and in their files. Git is there to save versions you can go back to.
 
 ::: warning New, try it on a copy first
-Team mode is not in a release yet. It passes automated tests with three simulated computers, but it has not been used in a real Team Create session. Start with a copy of your place.
+Team mode and `xenon commit` are experimental. They came with 0.11.0 and pass automated tests with three simulated computers, but have not been used in a real Team Create session yet. Start with a copy of your place.
 :::
 
 ```mermaid
@@ -13,6 +13,16 @@ flowchart LR
   C["Person 3<br/>files + xenon"] <--> P
   A -->|"xenon commit"| G["GitHub<br/>version history"]
 ```
+
+## A day with the team
+
+Filled boxes are what someone does. White boxes happen by themselves. Click the picture to see it full size.
+
+<div class="wide-picture">
+
+[![Three people in one place: B edits a script and everyone gets it, A commits, C edits the same script and commits on top](/workflow-en.png)](/xenon/workflow-en.png){target="_blank"}
+
+</div>
 
 ## Set it up
 
@@ -24,6 +34,7 @@ Do this once:
 
 On every computer:
 
+1. Run `xenon update`, then restart Studio. Everyone needs 0.11.0 or newer.
 1. Run `xenon serve` in the game folder.
 2. In the plugin, open **Settings** and turn on **Team mode**.
 3. Press **Connect**. The first time you see a list: the place wins, and your files are changed to match it. Press **Apply**.

@@ -6,6 +6,7 @@
 | `xenon serve [project.json]` | เริ่มซิงค์ ใส่ `--port N` ถ้าจะใช้ port อื่น |
 | `xenon plugin` | ติดตั้ง plugin ให้ Studio |
 | `xenon update` | อัปเดต xenon และ plugin ถ้าใส่ `--check` จะแค่ดูว่ามีของใหม่ไหม |
+| `xenon commit "ข้อความ"` | commit ทุกไฟล์แล้ว push ใช้ได้แม้เพื่อน push ไปก่อน ดู[โหมดทีม](/th/guide/team) ถ้าใส่ `--check` จะแค่ดู ถ้าใส่ `--mine` จะใช้ของคุณในไฟล์ที่มันหยุด |
 | `xenon status` | ดูว่ามีอะไรรันอยู่ที่ port นี้ และ Studio เชื่อมต่ออยู่ไหม |
 | `xenon sourcemap` | สร้าง `sourcemap.json` ให้ luau-lsp ใส่ `--watch` เพื่ออัปเดตตลอด |
 | `xenon version` | แสดงเวอร์ชัน |

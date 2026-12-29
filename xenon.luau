@@ -6,6 +6,7 @@
 --   xenon sourcemap [project.json] [--output F] [--watch] [--include-non-scripts]   sourcemap.json for luau-lsp
 --   xenon serve [project.json] [--port N]   sync that project to studio (default: ./default.project.json, port 34872)
 --   xenon update [--check]                  newest xenon from github (through rokit) + its studio plugin
+--   xenon commit "message" [--check] [--mine] [--port N]   commit + push on top of teammates' work, no git pull
 --   xenon build                             build + install the studio plugin
 --   xenon test                              run the tests
 --   xenon version | help
@@ -43,6 +44,10 @@ usage:
       --wait [--timeout S]                wait until studio has every file change (exit 1 on timeout, default 30)
   xenon sourcemap [project.json]          write sourcemap.json for luau-lsp (same mapping as serve)
       --output F  --watch  --include-non-scripts
+  xenon commit "what changed"             commit everything and push, also when a teammate pushed first
+      --check                             only show what would be committed
+      --mine                              use your version of the files it stopped at
+      --port N                            the port xenon serve uses (default 34872)
   xenon update                            update xenon (rokit) and the studio plugin to the newest release
       --check                             only say if a newer version exists (exit 1 when one does)
   xenon version                           print the version
@@ -375,6 +380,51 @@ local function run_update()
 end
 
 
+local function run_commit()
+	local words, check, mine, port = {}, false, false, DEFAULT_PORT
+	local i = 2
+	while i <= #args do
+		local value = args[i]
+		if value == "--check" then
+			check = true
+		elseif value == "--mine" then
+			mine = true
+		elseif value == "--port" or value == "-p" then
+			port = tonumber(args[i + 1]) or fail("--port needs a number")
+			i += 1
+		elseif value == "-m" or value == "--message" then
+			-- the message follows, as in git
+		elseif value:sub(1, 1) == "-" and #words == 0 then
+			fail(`unknown option {value}. see: xenon help`)
+		else
+			table.insert(words, value) -- also without quotes: xenon commit shop fix
+		end
+		i += 1
+	end
+	local ok = require("./src/commit").run({
+		cwd = caller_dir,
+		message = table.concat(words, " "),
+		check = check,
+		mine = mine,
+		info = function()
+			return (get_info(port, true))
+		end,
+		exec = function(git_args, options)
+			return process.exec("git", git_args, {
+				cwd = options.cwd,
+				env = options.env,
+				stdio = options.stdin and { stdin = options.stdin } or nil,
+			})
+		end,
+		sleep = task.wait,
+		print = print,
+	})
+	if not ok then
+		process.exit(1)
+	end
+end
+
+
 -- MAIN -------------------------
 
 if command == "init" then
@@ -385,6 +435,8 @@ elseif command == "sourcemap" then
 	write_sourcemap()
 elseif command == "status" then
 	status()
+elseif command == "commit" then
+	run_commit()
 elseif command == "update" then
 	run_update()
 elseif command == "plugin" then

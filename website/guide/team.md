@@ -11,7 +11,7 @@ flowchart LR
   A["Person 1<br/>files + xenon"] <--> P["One shared place<br/>Team Create"]
   B["Person 2<br/>files + xenon"] <--> P
   C["Person 3<br/>files + xenon"] <--> P
-  A -->|"commit + push"| G["GitHub<br/>version history"]
+  A -->|"xenon commit"| G["GitHub<br/>version history"]
 ```
 
 ## Set it up
@@ -66,16 +66,29 @@ The `.xenon` folder belongs to one computer. Git ignores it by itself.
 
 ## Git with Team mode
 
-Everyone's files are the same, so **one person** commits:
+Anyone can save the team's work to GitHub, with one command in the game folder:
 
 ```
-git add -A
-git commit -m "shop: new item list"
-git push
+xenon commit "shop: new item list"
 ```
 
-The others don't pull and don't switch branches while they are connected. That would change many files at once, and Xenon would send them to the whole team (it asks first above 20 changes).
+It commits **every** changed file and pushes. The scripts your teammates changed since the last commit are in it too, because you have them. The commit carries your name.
 
-To go back to an older version, the same person runs `git restore --source=<commit> src` while connected, and presses **Apply** if Xenon asks. The place and everyone's files follow.
+::: danger Use this instead of git pull
+Don't run `git pull` or switch branches while connected. Git doesn't know that Team mode already brought you the same scripts, so it can report a conflict and write `<<<<<<<` lines into your files. Xenon would then send those to the whole team.
+:::
+
+If someone pushed before you, the command sorts it out by itself:
+
+| File | What happens |
+| --- | --- |
+| Scripts in mapped folders | You already have your teammate's version. Yours goes on top |
+| `.json`, `.toml`, Wally, other files | GitHub's changes are brought in and merged with yours |
+
+If a file would undo a teammate's work, or you both changed the same line of a data file, it **stops and changes nothing**. It lists the files and what to do. When your version is the right one, run it again with `--mine`.
+
+`xenon commit --check` only shows what would be committed.
+
+To go back to an older version, run `git restore --source=<commit> src` while connected, and press **Apply** if Xenon asks. The place and everyone's files follow. Then `xenon commit "back to ..."`.
 
 Git holds only scripts and files. Models and UI have their own history in Studio: **File → Version History**.

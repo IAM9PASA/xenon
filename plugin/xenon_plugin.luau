@@ -88,6 +88,7 @@ local team_scripts = {} -- every script in the mapped services
 local team_links = {} -- connections that keep team_scripts current
 local team_approved = nil -- review the user applied, the poll loop runs it
 local team_scanned = 0
+local team_busy = false -- something is still on its way between studio and the files (xenon commit waits for it)
 local team_shown = "" -- what the list shows, so it is not rebuilt every second
 local team_error = nil
 
@@ -1122,6 +1123,7 @@ local function state_query(): string
 	return `plugin=1&applied={applied_version}&pending={pending and 1 or 0}&behind={next(skipped_keys) and 1 or 0}`
 		.. `&auto={settings.auto_accept and 1 or 0}&auto_apply={settings.auto_apply and 1 or 0}`
 		.. `&conflicts={count_keys(conflict_keys)}&poll={settings.poll_seconds}&place={game.PlaceId}`
+		.. `&team={team_sync and 1 or 0}&busy={team_busy and 1 or 0}`
 end
 
 local function paint_auto()
@@ -1275,6 +1277,7 @@ local function team_open(): boolean
 		return false
 	end
 	team_sync = fresh
+	team_busy = true
 	version = snapshot.version
 	session = snapshot.session
 	server_ok = true
@@ -1386,6 +1389,7 @@ local function team_tick(result, my_id: number)
 	end
 	team_scanned = os.clock()
 	local plan = sync:plan(os.clock())
+	team_busy = plan.waiting or team.count(plan) > 0
 	if team_approved then
 		plan = team.limit(plan, team_approved)
 		team_approved = nil

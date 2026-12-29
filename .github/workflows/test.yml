@@ -57,3 +57,7 @@ jobs:
 
       - name: bench
         run: lune run tools/bench.luau 200
+
+      - name: xenon commit (windows paths)
+        if: runner.os == 'Windows'
+        run: lune run tests/commit_test.luau

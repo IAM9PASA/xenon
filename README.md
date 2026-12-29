@@ -145,7 +145,7 @@ For a team in one Team Create place. Everyone runs their own `xenon serve`, turn
 - Files that go away or lose a conflict are in `.xenon/trash/<date>/` (git ignores `.xenon`)
 - More than 10 scripts deleted in Studio at once: asked first
 - Not written to files: scripts inside models / UI, Wally packages, `.json` / `.toml`
-- One person commits; the others don't pull or switch branches while connected
+- Anyone commits with `xenon commit "message"`, also after a teammate pushed. Don't `git pull` or switch branches while connected
 - Drafts Mode must be off in Studio (File → Experience Settings, off by default)
 
 Full guide: [English](https://iam9pasa.github.io/xenon/guide/team) · [ภาษาไทย](https://iam9pasa.github.io/xenon/th/guide/team)
@@ -178,6 +178,7 @@ xenon init [folder]                     new game project from the template
 xenon serve [project.json] [--port N]   start syncing (default ./default.project.json, port 34872)
 xenon plugin                            install the Studio plugin
 xenon update [--check]                  update xenon (rokit) + the Studio plugin to the newest release
+xenon commit "message"                  commit everything + push, on top of teammates' commits, no git pull (--check, --mine)
 xenon status [--port N]                 is xenon running on that port, and for which project folder
 xenon status --json                     same, as JSON for scripts: plugin connected, Auto, in_sync, last sync
 xenon status --wait [--timeout S]       wait until Studio has every file you saved (exit 1 on timeout)
@@ -275,6 +276,7 @@ xenon build     # rebuild the plugin after editing plugin/xenon_plugin.luau
 | `src/diff.luau` | line diff for the review page (Myers) |
 | `src/pull.luau` | Studio → disk rules: where a pulled script goes, what is refused |
 | `src/team.luau` | Team mode on the server: writes, trash, `.xenon/team.json` |
+| `src/commit.luau` | `xenon commit`: three-way compare with GitHub, one commit on top |
 | `src/server.luau` | watches files, HTTP API on localhost |
 | `src/build.luau` | packs the plugin into `Xenon.rbxm` |
 | `src/init_project.luau` | `xenon init`: copies `template/` |

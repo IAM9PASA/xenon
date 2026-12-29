@@ -1,7 +1,7 @@
 -- xenon server: watches the project's files and serves them to the studio plugin.
 -- started by the cli:  xenon serve [project.json] [--port N]   (see xenon.luau)
 -- api (json, localhost only):
---   GET  /info              { name, placeIds, version, session, scripts, folder }
+--   GET  /info              { name, placeIds, version, session, scripts, folder, dirs }   dirs: mapped folders
 --   GET  /snapshot          { version, entries = [{ key, path, class, hash, disabled, folder }] }   no sources
 --   POST /sources {keys}    { [key] = source | model tree | true (folder) }
 --   POST /pull {items}      studio scripts -> files, see src/pull.luau
@@ -165,6 +165,8 @@ local function note_plugin(query)
 		conflicts = tonumber(query.conflicts) or 0,
 		poll = tonumber(query.poll),
 		place_id = tonumber(query.place),
+		team = query.team == "1",
+		team_busy = query.busy == "1",
 		last_sync_at = previous and previous.last_sync_at,
 	}
 	if not previous or applied ~= previous.applied then
@@ -189,6 +191,8 @@ local function plugin_info()
 		auto_apply = state.auto_apply,
 		conflicts = state.conflicts,
 		place_id = state.place_id,
+		team = state.team,
+		team_busy = state.team_busy,
 		last_sync_at = state.last_sync_at,
 		-- conflicts / skipped changes: studio keeps something that differs from disk, so it does not match
 		in_sync = connected and not state.pending and not state.behind and state.conflicts == 0 and state.applied >= version,
@@ -209,6 +213,10 @@ local function handle(request)
 				scripts += 1
 			end
 		end
+		local dirs = {}
+		for _, root in project.roots do
+			table.insert(dirs, (root.dir:sub(#project.base_dir + 2)))
+		end
 		return json({
 			name = project.name,
 			placeIds = project.place_ids,
@@ -216,6 +224,7 @@ local function handle(request)
 			session = session,
 			scripts = scripts,
 			folder = project.base_dir,
+			dirs = dirs,
 			plugin = plugin_info(),
 		})
 	end

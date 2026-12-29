@@ -495,6 +495,15 @@ server_up = true
 check("team: catches up by itself", wait_for(function()
 	return read("src/main.server.luau") == "print('while down')" and shows("Team sync on")
 end))
+-- what `xenon commit` asks for
+local function commit_info()
+	return require("@lune/serde").decode("json", server.handle({ method = "GET", path = "/info", query = {}, body = "" }).body)
+end
+check("team: /info says team mode, nothing on its way", wait_for(function()
+	local plugin = commit_info().plugin
+	return plugin.team == true and plugin.team_busy == false and plugin.in_sync == true
+end))
+check("team: /info names the mapped folders", table.find(commit_info().dirs, "src") ~= nil)
 click("Disconnect")
 check("disconnected", shows("Not connected"))
 

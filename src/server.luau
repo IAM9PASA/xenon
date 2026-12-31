@@ -1,7 +1,7 @@
 -- xenon server: watches the project's files and serves them to the studio plugin.
 -- started by the cli:  xenon serve [project.json] [--port N]   (see xenon.luau)
 -- api (json, localhost only):
---   GET  /info              { name, placeIds, version, session, scripts, folder, dirs }   dirs: mapped folders
+--   GET  /info              { xenon (version of xenon), name, placeIds, version, session, scripts, folder, dirs }   dirs: mapped folders
 --   GET  /snapshot          { version, entries = [{ key, path, class, hash, disabled, folder }] }   no sources
 --   POST /sources {keys}    { [key] = source | model tree | true (folder) }
 --   POST /pull {items}      studio scripts -> files, see src/pull.luau
@@ -21,6 +21,7 @@ local datetime = require("@lune/datetime")
 
 -- MODULES -------------------------
 
+local assets = require("./assets")
 local mapping = require("./mapping")
 local pull = require("./pull")
 local team = require("./team")
@@ -218,6 +219,7 @@ local function handle(request)
 			table.insert(dirs, (root.dir:sub(#project.base_dir + 2)))
 		end
 		return json({
+			xenon = assets.version,
 			name = project.name,
 			placeIds = project.place_ids,
 			version = version,

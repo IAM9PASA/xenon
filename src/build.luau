@@ -26,6 +26,7 @@ return function(write_local: boolean?, headless: { port: number, out: string }?)
 	local plugin_script = roblox.Instance.new("Script")
 	plugin_script.Name = "Xenon"
 	plugin_script.Source = sources.main
+	plugin_script:SetAttribute("version", assets.version)
 
 	for _, name in { "checksum", "diff", "tree", "team" } do
 		local module = roblox.Instance.new("ModuleScript")

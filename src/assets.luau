@@ -7,6 +7,7 @@ local fs = require("@lune/fs")
 local assets = {}
 
 assets.bundled = false
+assets.version = nil :: string? -- set by xenon.luau
 
 -- { main, checksum, diff, tree, team } source text for the plugin
 function assets.plugin()

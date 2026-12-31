@@ -5,6 +5,7 @@
 | **Server not running** | Run `xenon serve` in the game folder. The port in Settings must match |
 | **Reconnecting…** | `xenon serve` stopped. Start it again, the plugin catches up by itself |
 | `port 34872 is already in use` | Another `xenon serve` is running. Close it, or use `--port` |
+| `server 0.11.0` in the window title | The plugin and `xenon serve` are different versions. Run `xenon update`, then restart Studio and `xenon serve` |
 | **Wrong place** | This place is not in `placeIds` in `default.project.json` |
 | **Different project** | The server was started in another game folder |
 | `xenon` is not recognized | Open a new terminal. If it stays, install [rokit](https://github.com/rojo-rbx/rokit) again |

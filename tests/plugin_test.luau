@@ -7,7 +7,9 @@ local luau = require("@lune/luau")
 local serde = require("@lune/serde")
 local task = require("@lune/task")
 
+local assets = require("../src/assets")
 local server = require("../src/server")
+assets.version = "1.2.0" -- what xenon.luau sets
 
 local ROOT = "tests/_plugin_fixture"
 if fs.isDir(ROOT) then
@@ -289,6 +291,9 @@ local function start_plugin(headless_port: number?)
 	load_file("plugin/xenon_plugin.luau", {
 		script = { checksum = "src/checksum.luau", diff = "src/diff.luau", tree = "plugin/tree.luau", team = "plugin/team.luau",
 			GetAttribute = function(_, name)
+				if name == "version" then
+					return "1.2.0"
+				end
 				return name == "headless_port" and headless_port or nil
 			end,
 		},
@@ -510,6 +515,38 @@ end))
 check("team: /info names the mapped folders", table.find(commit_info().dirs, "src") ~= nil)
 click("Disconnect")
 check("disconnected", shows("Not connected"))
+
+-- 2b. the version, and a server of another one -------------------------
+local function title(): string
+	for _, b in buttons do
+		local node = b
+		while node and node.ClassName ~= "Widget" do
+			node = node.Parent
+		end
+		if node then
+			return node.Title
+		end
+	end
+	return ""
+end
+check("version: in the window title", title() == "Xenon 1.2.0" and shows("Xenon 1.2.0"))
+check("version: same as the server, no warning", #warnings == 0)
+assets.version = "1.3.0"
+click("Connect")
+check("version: another server version is named", wait_for(function()
+	return title():find("Xenon 1.2.0", 1, true) ~= nil and title():find("server 1.3.0", 1, true) ~= nil
+end))
+check("version: one warning says what to do", #warnings == 1 and tostring(warnings[1]):find("xenon update", 1, true) ~= nil)
+click("Disconnect")
+assets.version = nil
+click("Connect")
+check("version: a server too old to say it", title():find("server older", 1, true) ~= nil)
+click("Disconnect")
+assets.version = "1.2.0"
+click("Connect")
+check("version: back to normal", title() == "Xenon 1.2.0")
+click("Disconnect")
+table.clear(warnings)
 
 for _, text in warnings do
 	check("no warning: " .. tostring(text), false)

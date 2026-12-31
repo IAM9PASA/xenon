@@ -18,6 +18,7 @@ local modules = {
 	["@lune/task"] = require("@lune/task"),
 	["@lune/process"] = require("@lune/process"),
 	["@lune/datetime"] = require("@lune/datetime"),
+	["./assets"] = require("../src/assets"),
 	["./mapping"] = require("../src/mapping"),
 	["./pull"] = require("../src/pull"),
 	["./team"] = require("../src/team"),

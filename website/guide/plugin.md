@@ -9,6 +9,8 @@ The dot and the big line say what is going on. The sentence below says what to d
 | Yellow | Something waits for you |
 | Red | Something is wrong, for example `xenon serve` stopped |
 
+The window title shows the version, for example `Xenon 0.12.0`. If `xenon serve` is another version, it shows both: `Xenon 0.12.0  ·  server 0.11.0`. Run `xenon update`, then restart Studio and `xenon serve`.
+
 ## The list
 
 | Tag | What happens on Apply |

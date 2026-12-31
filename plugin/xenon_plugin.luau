@@ -35,6 +35,7 @@ local SOURCE_BATCH = 80
 local SETTINGS_KEY = "xenon_settings"
 -- set only in the file `xenon plugin --headless` writes: connect by itself on this port, nobody is there to click
 local HEADLESS_PORT = script:GetAttribute("headless_port")
+local VERSION = script:GetAttribute("version") or "?" -- written by src/build.luau
 
 -- every setting the Settings page shows. order = page order
 local SETTING_LIST = {
@@ -105,7 +106,7 @@ local widget = plugin:CreateDockWidgetPluginGui(
 	"Xenon",
 	DockWidgetPluginGuiInfo.new(Enum.InitialDockState.Float, false, false, 360, 380, 320, 300)
 )
-widget.Title = "Xenon"
+widget.Title = `Xenon {VERSION}`
 
 
 -- FUNCTIONS -------------------------
@@ -195,7 +196,7 @@ make("UIPadding", { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12
 local header = make("Frame", { Size = UDim2.new(1, 0, 0, 26), BackgroundTransparency = 1 }, root)
 local status_dot = make("Frame", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 0, 0.5, 0), Size = UDim2.fromOffset(10, 10), BackgroundColor3 = COLOR.grey, BorderSizePixel = 0 }, header)
 corner(status_dot, 5)
-local header_title = text({ Position = UDim2.fromOffset(18, 0), Size = UDim2.new(1, -210, 1, 0), Font = Enum.Font.BuilderSansBold, TextSize = 15, Text = "Xenon", TextTruncate = Enum.TextTruncate.AtEnd }, header)
+local header_title = text({ Position = UDim2.fromOffset(18, 0), Size = UDim2.new(1, -210, 1, 0), Font = Enum.Font.BuilderSansBold, TextSize = 15, Text = `Xenon {VERSION}`, TextTruncate = Enum.TextTruncate.AtEnd }, header)
 -- connection check: green "Live" while the server answers, red "Reconnecting" while it does not
 local live_label = text({
 	AnchorPoint = Vector2.new(1, 0),
@@ -328,9 +329,28 @@ local function set_status(state: string, title: string, sentence: string)
 	local colors = { off = COLOR.grey, ok = COLOR.green, busy = COLOR.blue, review = COLOR.yellow, error = COLOR.red }
 	status_dot.BackgroundColor3 = colors[state] or COLOR.grey
 	status_state = state
-	header_title.Text = (connected and project) and `{project.name}  ·  localhost:{settings.port}` or "Xenon"
+	header_title.Text = (connected and project) and `{project.name}  ·  localhost:{settings.port}` or `Xenon {VERSION}`
 	summary.Text = title
 	hint.Text = sentence
+end
+
+-- the plugin and `xenon serve` are updated separately, so say it when only one of them was.
+-- in the window title: it stays readable on every page. returns the same as a sentence
+local told_version = nil
+local function check_version(info): string?
+	local server = info.xenon or "older" -- did not say its version yet
+	if server == VERSION then
+		widget.Title = `Xenon {VERSION}`
+		told_version = nil
+		return nil
+	end
+	widget.Title = `Xenon {VERSION}  ·  server {server}`
+	local sentence = `Plugin {VERSION}, xenon serve {server}. Run \`xenon update\`, then restart Studio and xenon serve.`
+	if told_version ~= server then
+		told_version = server
+		warn("[xenon] " .. sentence)
+	end
+	return sentence
 end
 
 local function set_live(state: string)
@@ -1480,6 +1500,7 @@ local function connect()
 	connected = true
 	server_ok = true
 	session = info.session
+	check_version(info)
 	project = { name = info.name, folder = info.folder }
 	log(`connected to "{info.name}"{info.folder and " (" .. info.folder .. ")" or ""}, {settings.team_mode and "team mode" or "data from " .. settings.connect_source}`)
 	loop_id += 1
@@ -1546,6 +1567,9 @@ function poll_loop(my_id: number)
 			local info = request("GET", "/info")
 			if not connected or loop_id ~= my_id then
 				break
+			end
+			if info then
+				check_version(info)
 			end
 			if info and project and (info.name ~= project.name or (info.folder and project.folder and info.folder ~= project.folder)) then
 				local was = project.name
@@ -1874,8 +1898,9 @@ task.spawn(function()
 			local info = request("GET", "/info")
 			if not connected and status_state == "off" then
 				if info and info.name then
+					local mismatch = check_version(info)
 					summary.Text = `Ready: "{info.name}"`
-					hint.Text = `{info.folder or "xenon serve"} on port {settings.port}. Press Connect to sync it into this place.`
+					hint.Text = mismatch or `{info.folder or "xenon serve"} on port {settings.port}. Press Connect to sync it into this place.`
 				else
 					summary.Text = "Not connected"
 					hint.Text = "Run `xenon serve` in your game folder, then press Connect."

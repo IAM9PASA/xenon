@@ -26,7 +26,7 @@ local assets = require("./src/assets")
 
 -- VARIABLES -------------------------
 
-local VERSION = "0.13.0"
+local VERSION = "0.14.0"
 local DEFAULT_PORT = 34872
 assets.version = VERSION -- the plugin and /info say it too
 

@@ -30,6 +30,10 @@ Click a script to see its diff. **Back** returns to the list.
 
 **Auto ON** applies everything without asking, also right after Connect. Conflicts are still left alone.
 
+::: warning Reopening Studio with Auto ON
+After Studio closes, the plugin no longer knows which scripts were edited there. On the next Connect those edits look like an old version, and Auto replaces them with your files. Use **Pull from Studio** before you close Studio, or turn Auto off and check the diffs on Connect.
+:::
+
 ## Pull from Studio
 
 This copies scripts from Studio into your files, when you ask for it:

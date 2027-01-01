@@ -30,6 +30,10 @@
 
 **Auto ON** คือใส่ทุกอย่างให้เลยโดยไม่ถาม รวมถึงตอนเพิ่งกด Connect แต่ conflict ยังคงไม่ถูกแตะ
 
+::: warning เปิด Studio ใหม่ตอน Auto ON
+เมื่อปิด Studio แล้ว plugin จะจำไม่ได้ว่าสคริปต์ไหนถูกแก้ใน Studio พอ Connect ครั้งถัดไปจะเห็นเป็นเวอร์ชันเก่า และ Auto จะเอาไฟล์มาทับ ให้กด **Pull from Studio** ก่อนปิด Studio หรือปิด Auto แล้วดู diff ตอน Connect
+:::
+
 ## Pull from Studio
 
 ใช้คัดลอกสคริปต์จาก Studio ลงไฟล์ เมื่อคุณสั่ง:

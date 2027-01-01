@@ -9,6 +9,8 @@
 | **Wrong place** | This place is not in `placeIds` in `default.project.json` |
 | **Different project** | The server was started in another game folder |
 | `xenon` is not recognized | Open a new terminal. If it stays, install [rokit](https://github.com/rojo-rbx/rokit) again |
+| `CONFLICT` does not go away | Studio and the file still differ. Click the row for the diff and make both the same, or undo the edit in Studio to take the file |
+| **only in Studio**, `EDITED` or `NO FILE` | Someone edited in Studio. **Pull from Studio** writes it to your files |
 | Many `SKIPPED` rows | Studio has something else with that name, for example a Folder where you have a script |
 | A model shows `KEPT` | Delete it in Studio, Xenon creates the new one |
 

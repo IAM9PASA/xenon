@@ -111,7 +111,9 @@ Put your place id in `placeIds` so Xenon only syncs into that game. The template
 | --- | --- |
 | `UPDATE` | script exists in Studio, code on disk is different → will be replaced with the disk version |
 | `NEW` | not in Studio yet → will be created |
-| `CONFLICT` | edited in Studio **and** on disk since the last sync → **left alone** |
+| `CONFLICT` | edited in Studio **and** on disk since the last sync → **left alone**, ends by itself when both match |
+| `EDITED` | edited only in Studio, your file does not have it → **Pull from Studio** |
+| `NO FILE` | a script that is only in Studio → **Pull from Studio** makes the file |
 | `KEPT` | a model changed on disk → left alone (delete it in Studio to re-create it) |
 | `DELETE` | script file was deleted on disk → will be removed from Studio (Ctrl+Z brings it back) |
 | `SKIPPED` | Studio has something with the same name but a different type → left alone |
@@ -192,7 +194,7 @@ xenon version                           print the version
 xenon help                              show this list
 ```
 
-For an AI or a build script: `xenon status --wait --json` before a playtest makes sure Studio already has the new code.
+For an AI or a build script: `xenon status --wait --json` before a playtest makes sure Studio already has the new code. Look at `plugin.studio_only_changes` too: those edits are not in your files yet, and `in_sync` does not count them.
 Point luau-lsp at the sourcemap with `xenon sourcemap --watch` running next to `xenon serve`.
 
 ---

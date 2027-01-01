@@ -9,6 +9,8 @@
 | **Wrong place** | place นี้ไม่อยู่ใน `placeIds` ของ `default.project.json` |
 | **Different project** | server ถูกเปิดจากโฟลเดอร์เกมอื่น |
 | ระบบไม่รู้จักคำสั่ง `xenon` | เปิด terminal ใหม่ ถ้ายังไม่หาย ให้ติดตั้ง [rokit](https://github.com/rojo-rbx/rokit) อีกครั้ง |
+| `CONFLICT` ไม่หายไป | Studio กับไฟล์ยังต่างกัน กดที่แถวเพื่อดู diff แล้วทำให้ตรงกัน หรือย้อนการแก้ใน Studio ถ้าจะใช้ของในไฟล์ |
+| ขึ้น **only in Studio**, `EDITED` หรือ `NO FILE` | มีคนแก้ใน Studio กด **Pull from Studio** เพื่อเขียนลงไฟล์ |
 | มี `SKIPPED` เยอะ | ใน Studio มีของชนิดอื่นใช้ชื่อนั้น เช่น เป็น Folder แต่ในเครื่องเป็นสคริปต์ |
 | โมเดลขึ้น `KEPT` | ลบโมเดลนั้นใน Studio แล้ว Xenon จะสร้างตัวใหม่ให้ |
 

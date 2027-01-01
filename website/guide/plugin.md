@@ -18,7 +18,9 @@ The window title shows the version, for example `Xenon 0.13.0`. If `xenon serve`
 | `NEW` | The script is created in Studio |
 | `UPDATE` | The script in Studio gets the code from your file |
 | `DELETE` | The file was deleted, so the script goes too. Ctrl+Z brings it back |
-| `CONFLICT` | Edited in Studio and on disk. Nothing happens to it |
+| `CONFLICT` | Edited in Studio and on disk. Nothing happens to it. It ends by itself when both are the same again |
+| `EDITED` | Edited only in Studio. Your file does not have it yet: use **Pull from Studio** |
+| `NO FILE` | A script that is only in Studio. **Pull from Studio** makes the file |
 | `KEPT` | A model file changed. Models are never replaced: delete it in Studio to get the new one |
 | `SKIPPED` | Studio has something else with that name |
 

@@ -95,7 +95,18 @@ local team_busy = false -- something is still on its way between studio and the 
 local team_shown = "" -- what the list shows, so it is not rebuilt every second
 local team_error = nil
 
+-- normal mode: what differs in studio, found by looking at every script (see drift_tick)
+local disk = {} -- key -> entry as the server last told us, without sources
+local disk_roots = {} -- set of mapped keys
+local drift_cache = {} -- key -> { source, hash, at }   at: when that code was first seen, nil = already so on connect
+local drift_first = true
+local drift_scanned = 0
+local drift_shown = "" -- what the list shows. "?" = a conflict is on screen, "" = none of this
+local report_sent = nil -- last body of POST /studio
+local writes = 0 -- bumps when xenon writes scripts, a scan that ran meanwhile is dropped
+
 local DIFF_MAX_ROWS = 600
+local DRIFT_SCAN_SECONDS = 2
 local TEAM_SCAN_SECONDS = 1
 
 local toolbar = plugin:CreateToolbar("Xenon")
@@ -450,12 +461,14 @@ local function show_plan(plan)
 		end
 	end
 	rows(plan.conflicts, "CONFLICT", COLOR.red)
+	rows(plan.edited or {}, "EDITED", COLOR.yellow)
+	rows(plan.new or {}, "NO FILE", COLOR.yellow)
 	rows(plan.remove, "DELETE", COLOR.red)
 	rows(plan.update, plan.pull and "TO DISK" or "UPDATE", COLOR.blue)
 	rows(plan.create, plan.pull and "NEW FILE" or "NEW", COLOR.green)
 	rows(plan.models_changed, "KEPT", COLOR.yellow)
 	rows(plan.skip, "SKIPPED", COLOR.dim)
-	local total = #plan.conflicts + #plan.remove + #plan.update + #plan.create + #plan.models_changed + #plan.skip
+	local total = #plan.conflicts + #(plan.edited or {}) + #(plan.new or {}) + #plan.remove + #plan.update + #plan.create + #plan.models_changed + #plan.skip
 	if total > shown then
 		order += 1
 		add_row("", COLOR.dim, `… and {total - shown} more`, order)
@@ -854,6 +867,7 @@ local function apply(plan)
 		end
 	end
 
+	writes += 1
 	local recording = ChangeHistoryService:TryBeginRecording("Xenon sync")
 	local removed = remove_entries(to_remove)
 	tree.write(todo, sources, known_hash, function(entry)
@@ -872,6 +886,7 @@ end
 local function show_in_sync(plan)
 	pending = nil
 	local kept = #plan.conflicts
+	drift_shown = kept > 0 and "?" or ""
 	set_status(
 		"ok",
 		"In sync",
@@ -911,7 +926,58 @@ local function path_of(inst: Instance): { string }
 	return path
 end
 
+local function untrack_scripts()
+	for _, link in team_links do
+		link:Disconnect()
+	end
+	table.clear(team_links)
+	table.clear(team_scripts)
+end
+
+-- listens instead of walking the whole place every second
+local function track_scripts(roots)
+	untrack_scripts()
+	local hooked = {}
+	for _, path in roots do
+		local inst = not hooked[path[1]] and service(path[1])
+		if inst then
+			hooked[path[1]] = true
+			table.insert(team_links, inst.DescendantAdded:Connect(function(child)
+				if SCRIPT_CLASSES[child.ClassName] then
+					team_scripts[child] = true
+				end
+			end))
+			for _, child in inst:GetDescendants() do
+				if SCRIPT_CLASSES[child.ClassName] then
+					team_scripts[child] = true
+				end
+			end
+		end
+	end
+end
+
+-- what disk looks like, for drift_tick. sources stay out, they are big and /sources has them
+local function note_disk(entry)
+	local copy = table.clone(entry)
+	copy.source = nil
+	copy.tree = nil
+	disk[entry.key] = copy
+end
+
+local function note_snapshot(snapshot)
+	table.clear(disk)
+	table.clear(disk_roots)
+	for _, entry in snapshot.entries do
+		note_disk(entry)
+	end
+	for _, root_path in snapshot.roots or {} do
+		disk_roots[table.concat(root_path, "/")] = true
+	end
+	drift_scanned = 0
+end
+
 local function show_pull_review(plan, studio_only: number)
+	drift_shown = ""
 	local count = #plan.create + #plan.update
 	local skipped = studio_only > 0 and ` {studio_only} Studio-only script(s) skipped (their folder isn't on disk).` or ""
 	if count == 0 then
@@ -947,6 +1013,10 @@ local function start_pull()
 	if not snapshot then
 		set_status("error", "Lost the server", tostring(err))
 		return
+	end
+	note_snapshot(snapshot)
+	if next(team_scripts) == nil then
+		track_scripts(snapshot.roots or {})
 	end
 	local by_key = {}
 	for _, entry in snapshot.entries do
@@ -1089,6 +1159,7 @@ local function apply_pull(plan)
 			if result.written and result.written[item.key] then
 				written += 1
 				known_hash[item.key] = checksum(item.source)
+				writes += 1
 			else
 				refused += 1
 				warn(`[xenon] not written {item.key}: {result.refused and result.refused[item.key] or "?"}`)
@@ -1097,6 +1168,7 @@ local function apply_pull(plan)
 	end
 	log(`pulled {written} script(s) to disk, {refused} refused, deleted 0`)
 	pending = nil
+	drift_shown = ""
 	set_status(
 		"ok",
 		`Wrote {written} file{written == 1 and "" or "s"}`,
@@ -1143,6 +1215,18 @@ local function count_keys(set): number
 		n += 1
 	end
 	return n
+end
+
+-- the names behind the numbers in state_query, sent only when they change
+local function send_report(items)
+	table.sort(items, function(a, b)
+		return a.key < b.key
+	end)
+	local body = { items = items }
+	local text = HttpService:JSONEncode(body)
+	if text ~= report_sent and request("POST", "/studio", body) then
+		report_sent = text
+	end
 end
 
 -- sent with every poll, so `xenon status` can tell scripts whether studio has the files yet
@@ -1217,6 +1301,18 @@ local function write_script(inst, old_hash: string?, source: string): boolean
 	return ok and wrote
 end
 
+local function tracked_scripts()
+	local out = {}
+	for inst in team_scripts do
+		if inst:IsDescendantOf(game) then
+			table.insert(out, inst)
+		else
+			team_scripts[inst] = nil -- DescendantAdded brings it back after an undo
+		end
+	end
+	return out
+end
+
 local function make_team_module()
 	return make_team({
 		root = game,
@@ -1237,17 +1333,7 @@ local function make_team_module()
 				end)
 			end
 		end,
-		scripts = function()
-			local out = {}
-			for inst in team_scripts do
-				if inst:IsDescendantOf(game) then
-					table.insert(out, inst)
-				else
-					team_scripts[inst] = nil -- DescendantAdded brings it back after an undo
-				end
-			end
-			return out
-		end,
+		scripts = tracked_scripts,
 		record = function(fn)
 			local recording = ChangeHistoryService:TryBeginRecording("Xenon team sync")
 			local ok, err = pcall(fn)
@@ -1262,36 +1348,6 @@ local function make_team_module()
 			return request(method, path, body)
 		end,
 	})
-end
-
-local function untrack_scripts()
-	for _, link in team_links do
-		link:Disconnect()
-	end
-	table.clear(team_links)
-	table.clear(team_scripts)
-end
-
--- listens instead of walking the whole place every second
-local function track_scripts(roots)
-	untrack_scripts()
-	local hooked = {}
-	for _, path in roots do
-		local inst = not hooked[path[1]] and service(path[1])
-		if inst then
-			hooked[path[1]] = true
-			table.insert(team_links, inst.DescendantAdded:Connect(function(child)
-				if SCRIPT_CLASSES[child.ClassName] then
-					team_scripts[child] = true
-				end
-			end))
-			for _, child in inst:GetDescendants() do
-				if SCRIPT_CLASSES[child.ClassName] then
-					team_scripts[child] = true
-				end
-			end
-		end
-	end
 end
 
 local function team_open(): boolean
@@ -1379,9 +1435,15 @@ end
 
 local function show_team_state(plan)
 	table.clear(conflict_keys)
-	for i = 1, team_sync:behind(plan) do
+	local report = {}
+	for i, action in team_sync:behind(plan) do
 		conflict_keys[i] = true
+		local since = action.item and action.item.since
+		-- since runs on os.clock, -inf = it was like that on connect
+		local at = since and since > 0 and math.floor(os.time() - (os.clock() - since)) or nil
+		table.insert(report, { key = action.key, kind = "conflict", at = at })
 	end
+	send_report(report)
 	local did = team.count(plan)
 	local parts = {}
 	for _, list in { plan.conflicts, plan.skip } do
@@ -1460,7 +1522,108 @@ local function choose_side(side: string)
 	show_page("main")
 end
 
-local function full_sync()
+-- normal mode: looks at every script in studio, without waiting for its file to change.
+-- ends conflicts that match again, tells the user and the server what only studio has
+local function drift_tick(my_id: number)
+	if os.clock() - drift_scanned < DRIFT_SCAN_SECONDS then
+		return
+	end
+	local writes_before = writes
+	local scripts, cache = {}, {}
+	local now = os.time()
+	for i, inst in tracked_scripts() do
+		if i % 200 == 0 then
+			task.wait()
+		end
+		local path = path_of(inst)
+		local key = table.concat(path, "/")
+		if cache[key] then
+			inst = find(path) -- two with one name: xenon syncs the one FindFirstChild gives
+			if not inst or not SCRIPT_CLASSES[inst.ClassName] then
+				continue
+			end
+		end
+		local source = inst.Source
+		local old = drift_cache[key]
+		if not old or old.source ~= source then
+			old = { source = source, hash = checksum(source), at = not drift_first and now or nil }
+		end
+		local item = cache[key] and cache[key].item
+		if not item then
+			item = { key = key, path = path }
+			table.insert(scripts, item)
+		end
+		item.class, item.hash, item.at = inst.ClassName, old.hash, old.at
+		cache[key] = { source = source, hash = old.hash, at = old.at, item = item }
+	end
+	if loop_id ~= my_id or writes ~= writes_before then
+		return -- disconnected, or xenon wrote scripts while this looked: look again next time
+	end
+	drift_cache = cache
+	drift_first = false
+	drift_scanned = os.clock()
+
+	local drift = tree.drift(scripts, disk, known_hash, disk_roots)
+	for _, item in drift.matched do
+		skipped_keys[item.key] = nil
+	end
+	local undone = {} -- was a conflict, the studio edit was taken back: the file can come in now
+	for _, item in drift.behind do
+		if conflict_keys[item.key] then
+			table.insert(undone, disk[item.key])
+		end
+	end
+	if #undone > 0 and pending then
+		return -- after the review
+	end
+	table.clear(conflict_keys)
+	for _, item in drift.conflicts do
+		conflict_keys[item.key] = true
+	end
+	if #undone > 0 then
+		apply_or_review(plan_for(undone, true), not settings.auto_apply)
+	end
+
+	local report, names = {}, {}
+	for kind, items in { conflict = drift.conflicts, edited = drift.edited, new = drift.new } do
+		for _, item in items do
+			table.insert(report, { key = item.key, kind = kind, at = item.at })
+			table.insert(names, `{kind} {item.key}`)
+		end
+	end
+	send_report(report)
+
+	table.sort(names)
+	local shown = table.concat(names, "\n")
+	if pending or shown == drift_shown then
+		return
+	end
+	local was = drift_shown
+	drift_shown = shown
+	local plan = { create = {}, update = {}, remove = {}, skip = {}, models_changed = {}, conflicts = {}, edited = drift.edited, new = drift.new }
+	for _, item in drift.conflicts do
+		table.insert(plan.conflicts, disk[item.key] or item)
+	end
+	for _, item in drift.edited do
+		item.pull, item.exists = true, true -- the diff page reads it as studio -> file
+	end
+	for _, item in drift.new do
+		item.pull, item.exists = true, false
+	end
+	local only = #drift.edited + #drift.new
+	if #drift.conflicts > 0 then
+		set_status("review", `{#drift.conflicts} conflict{#drift.conflicts == 1 and "" or "s"}`, "Edited in Studio and on disk, both left alone. Make them the same and the conflict ends by itself.")
+	elseif only > 0 then
+		set_status("review", `{only} only in Studio`, "Not in your files yet. Pull from Studio writes them to disk.")
+	elseif was ~= "" then
+		set_status("ok", "In sync", "Studio matches the files on disk. Edits you save will show up here automatically.")
+	end
+	show_plan(plan)
+end
+
+-- again: the server came back or restarted by itself. what was edited in studio since the last sync is kept,
+-- only Connect compares from scratch
+local function full_sync(again: boolean?)
 	if team_sync or settings.team_mode then
 		return team_open()
 	end
@@ -1474,11 +1637,14 @@ local function full_sync()
 	version = snapshot.version
 	session = snapshot.session
 	server_ok = true
+	note_snapshot(snapshot)
+	track_scripts(snapshot.roots)
+	report_sent = nil
 	set_live("live")
 	set_status("busy", "Comparing…", `Checking {#snapshot.entries} files against Studio.`)
 	table.clear(conflict_keys)
 	table.clear(skipped_keys)
-	local plan = plan_for(snapshot.entries, false)
+	local plan = plan_for(snapshot.entries, again == true)
 	apply_or_review(plan, true) -- connect / resync always asks, unless auto-accept
 	return true
 end
@@ -1500,6 +1666,11 @@ local function connect()
 	connected = true
 	server_ok = true
 	session = info.session
+	report_sent = nil
+	drift_first = true
+	drift_scanned = 0
+	drift_shown = ""
+	drift_cache = {}
 	check_version(info)
 	project = { name = info.name, folder = info.folder }
 	log(`connected to "{info.name}"{info.folder and " (" .. info.folder .. ")" or ""}, {settings.team_mode and "team mode" or "data from " .. settings.connect_source}`)
@@ -1537,6 +1708,16 @@ local function disconnect()
 	end
 	set_status("off", "Not connected", "Run `xenon serve` in your game folder, then press Connect.")
 	refresh_buttons()
+end
+
+-- a failed look at studio must not stop the sync
+local drift_error = nil
+local function drift_safe(my_id: number)
+	local ok, problem = pcall(drift_tick, my_id)
+	if not ok and problem ~= drift_error then
+		warn(`[xenon] looking for Studio edits: {problem}`)
+	end
+	drift_error = not ok and problem or nil
 end
 
 -- one request per tick. while a review waits it only pings /info, so the connection check
@@ -1583,10 +1764,13 @@ function poll_loop(my_id: number)
 				log("server restarted, comparing everything again")
 				set_status("busy", "Server restarted", "Reconnected. Comparing everything again so Studio matches your files.")
 			end
-			full_sync()
+			full_sync(true)
 			continue
 		end
-		if pending then
+		if pending and not pending.team then
+			drift_safe(my_id)
+			continue
+		elseif pending then
 			continue
 		end
 		if team_sync then
@@ -1615,6 +1799,12 @@ function poll_loop(my_id: number)
 		for _, key in order do
 			local change = last[key]
 			table.insert(change.kind == "remove" and removed or entries, change.entry)
+			if change.kind == "remove" then
+				disk[key] = nil
+			else
+				note_disk(change.entry)
+			end
+			drift_scanned = 0
 		end
 		version = result.version
 
@@ -1642,6 +1832,7 @@ function poll_loop(my_id: number)
 		elseif not pending then
 			applied_version = version
 		end
+		drift_safe(my_id)
 	end
 end
 

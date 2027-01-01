@@ -19,6 +19,7 @@ local process = require("@lune/process")
 local net = require("@lune/net")
 local task = require("@lune/task")
 local serde = require("@lune/serde")
+local datetime = require("@lune/datetime")
 
 local assets = require("./src/assets")
 
@@ -190,6 +191,20 @@ local function get_info(port: number, rescan: boolean?)
 	return nil, "other"
 end
 
+-- the scripts behind `conflicts` and what was only changed in studio
+local function print_studio_files(plugin)
+	local function when(iso): string
+		return iso and datetime.fromIsoDate(iso):formatLocalTime("%Y-%m-%d %H:%M") or "before it connected"
+	end
+	for _, item in plugin.conflict_files or {} do
+		local disk = item.file and `file {when(item.disk_changed_at)}` or "file deleted"
+		print(`  conflict:       {item.file or item.key}  ({disk}, Studio {when(item.studio_changed_at)})`)
+	end
+	for _, item in plugin.studio_only_changes or {} do
+		print(`  only in Studio: {item.file or item.key}  ({item.kind == "new" and "no file yet" or "edited"}, {when(item.studio_changed_at)})`)
+	end
+end
+
 local function status()
 	local port, as_json, wait, timeout = DEFAULT_PORT, false, false, 30
 	local i = 2
@@ -256,11 +271,14 @@ local function status()
 		elseif not plugin.connected then
 			print("[xenon] the studio plugin is not connected")
 		elseif (plugin.conflicts or 0) > 0 then
-			print(`[xenon] studio kept {plugin.conflicts} script(s) edited in Studio (conflicts). resolve them, or press Connect again to compare everything`)
+			print(`[xenon] studio kept {plugin.conflicts} script(s) edited in Studio and on disk (conflicts). make both the same and it goes on by itself`)
 		elseif plugin.skipped_changes then
 			print("[xenon] changes were skipped in Studio. press Connect again (or save those files again) to bring them in")
 		else
 			print(`[xenon] studio is not in sync yet (pending review: {plugin.pending_review}, conflicts: {plugin.conflicts})`)
+		end
+		if not as_json and plugin.connected then
+			print_studio_files(plugin)
 		end
 		if not synced and (wait or not info) then
 			process.exit(1)
@@ -281,6 +299,7 @@ local function status()
 		if plugin.connected then
 			local auto = plugin.auto_accept and "Auto ON" or "Auto OFF"
 			print(`  studio: connected, {plugin.in_sync and "in sync" or "not in sync"}, {auto}, last sync {plugin.last_sync_at or "-"}`)
+			print_studio_files(plugin)
 		else
 			print("  studio: plugin not connected")
 		end

@@ -8,7 +8,7 @@
 | `xenon plugin --headless --port N` | Writes `xenon-headless.rbxm`, a plugin that connects by itself. See [below](#without-a-window) |
 | `xenon update` | Updates xenon and the plugin. `--check` only looks |
 | `xenon commit "message"` | Commits everything and pushes, also when a teammate pushed first. See [Team mode](/guide/team#git-with-team-mode). `--check` only looks, `--mine` keeps your version where it stopped |
-| `xenon status` | Shows what runs on the port and whether Studio is connected |
+| `xenon status` | Shows what runs on the port and whether Studio is connected. Lists conflicts and scripts edited only in Studio |
 | `xenon sourcemap` | Writes `sourcemap.json` for luau-lsp. `--watch` keeps it current |
 | `xenon version` | Prints the version |
 | `xenon help` | Lists the commands |
@@ -20,6 +20,15 @@ xenon status --wait --json
 ```
 
 This waits until Studio has every file you saved, then prints the state as JSON. It exits with 1 after 30 seconds (change it with `--timeout S`), or when a conflict or a skipped change keeps Studio different from your files.
+
+Two lists under `plugin` name the scripts:
+
+| List | What is in it |
+| --- | --- |
+| `conflict_files` | Edited in Studio and on disk |
+| `studio_only_changes` | Only in Studio. `kind` is `edited`, or `new` when there is no file. It does not change `in_sync` |
+
+Each item has `key`, `file`, `disk_changed_at` and `studio_changed_at`. The Studio time is when the plugin saw the edit, so it is missing for an edit made before it connected.
 
 ## Without a window
 

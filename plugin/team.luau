@@ -720,15 +720,16 @@ return function(deps)
 	end
 
 	-- scripts where studio does not have this machine's file, for `xenon status`
-	function Sync:behind(plan): number
-		local count = #plan.conflicts
+	-- the actions where studio and disk stay different
+	function Sync:behind(plan)
+		local behind = table.clone(plan.conflicts)
 		for _, action in plan.skip do
 			local refused = self.refused[action.key]
 			if refused and refused.push then
-				count += 1
+				table.insert(behind, action)
 			end
 		end
-		return count
+		return behind
 	end
 
 	return team

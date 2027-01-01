@@ -17,7 +17,7 @@ Machine-oriented reference. Every fact here matches the code in this repo (curre
 | I12 | Class swaps (`tree.swap`: new instance with the same name, parent, attributes, tags, children; old one `Parent = nil`): a plain `Folder` where disk now has a script becomes that script (an init file appeared, e.g. wally writes `src/*.luau` before `init.luau`). A script where disk now has a container goes back to it only if Studio still has what Xenon wrote (`known_hash`) or it is under `/_Index/` (Wally-owned); otherwise skipped. `tree.write` applies parents before children. |
 | I2 | Scripts are created or updated only when the checksum differs (or `Enabled` differs). |
 | I3 | The first sync after Connect, any batch with a conflict, and live batches above `auto_apply_limit` (or any batch when `auto_apply` is off) MUST wait for the user's Apply. Exception: setting `auto_accept` (default off, user's choice) applies every sync plan immediately, including the first one; conflicts are still never applied. Pull reviews always wait. |
-| I4 | A script edited in Studio since Xenon last synced it, and also changed on disk, is a conflict and MUST NOT be overwritten. |
+| I4 | A script edited in Studio since Xenon last synced it, and also changed on disk, is a conflict and MUST NOT be overwritten. This also holds for the resync after a server restart or a lost connection (`full_sync(true)` plans with `live = true`), with Auto on too; only the user's own Connect compares from scratch. |
 | I5 | Models (`.rbxm`, `.rbxmx`, `.model.json`, `.txt`) are create-only. Existing ones are never replaced; changes are reported (`models_changed`). |
 | I6 | If `placeIds` is non-empty and `game.PlaceId` (non-zero) is not in it, the plugin refuses to sync. |
 | I7 | Every apply is one ChangeHistory recording named `Xenon sync` (one Ctrl+Z). |
@@ -191,6 +191,7 @@ All responses are JSON. Errors: `{ "error": "..." }` with 400 / 404 / 500.
 | `GET /snapshot` | — | `{ version, session, roots: string[][], entries: PublicEntry[] }` (no sources/trees). PublicEntry has `data = true` for .json/.toml modules. |
 | `POST /sources` | `{ keys: string[] }` | `{ [key]: string (script source) or table (model tree) }` |
 | `POST /pull` | `{ dry: bool, items: [{ key, path, class, source?, has_children?, disabled? }] }` | `{ written: {key: file}, refused: {key: reason} }`. dry = decide only. Non-dry writes, then rescans. |
+| `POST /studio` | `{ items: [{ key, kind: "conflict" \| "edited" \| "new", at?: unix seconds }] }` | `{ ok }`. Replaces the list behind `plugin.conflict_files` (`{ key, file?, disk_changed_at?, studio_changed_at? }`, no `file` = deleted on disk) and `plugin.studio_only_changes` (same + `kind`; not part of `in_sync`) in `/info`. `studio_changed_at` is when the plugin first saw that code, missing = already so on connect. Sent only when the list changes. |
 | `POST /team` | `{ place, open: true }`, or `{ place, base?: {key: sig \| false}, backup?: [{key, source}], trash?: [{key, expect}], write?: [pull item + {hash, expect?, sig, run_context?}] }` | open → `{ base }` (emptied when `place` is 0 or not the stored one). Else `{ written, trashed, refused }`; a key in none of them changed on disk since `expect`, plan it again. Rescans before and after; a trashed file is reported as `remove` at once. 409 when the place was not opened. |
 | `GET /changes?since=N` | — | `{ version, session, changes: Change[] }` or `{ version, session, resync: true, changes: [] }` when N is older than the log **or newer than `version`** (server restarted) |
 
@@ -216,7 +217,7 @@ Change = { version: number, kind: "create" | "update" | "remove", entry: PublicE
 - model → if Studio instance has `xenon_hash` ≠ entry hash → `models_changed` (I5)
 - folder → nothing
 - Studio instance not a script or different ClassName → `skip`
-- checksum or Enabled differs → `live` and Studio hash ≠ `known_hash[key]` and ≠ entry hash → `conflicts` (I4); else `update`
+- checksum or Enabled differs → `live` and Studio hash ≠ `known_hash[key]` and ≠ entry hash → `conflicts` (I4), or nothing when the entry hash still is `known_hash[key]` (only Studio changed); else `update`
 - equal → remember `known_hash[key]`
 
 **apply(plan):** fetch sources/trees for create+update in batches of 80 → one ChangeHistory recording (I7) → models: `build_model`; scripts: `ensure(path, class)` (creates missing ancestors as Folder, never removes), `ScriptEditorService:UpdateSourceAsync`, set `Enabled`.
@@ -232,6 +233,8 @@ Change = { version: number, kind: "create" | "update" | "remove", entry: PublicE
 - Echo: another machine's write shows up as disk == Studio, so nothing is sent back.
 
 **UI states** (dot color / big line): off grey "Not connected"; busy blue "Connecting…" "Comparing…" "Applying…"; ok green "In sync" / "Skipped"; review yellow "N changes ready"; error red "Server not running" / "Lost the server" / "Wrong place" / "Apply failed". Primary button: Connect → Apply (with Cancel) → Disconnect.
+
+**drift_tick():** normal mode, every `DRIFT_SCAN_SECONDS` (2) in the poll loop, also while a review waits. Reads every tracked script, `tree.drift(scripts, disk, known_hash, roots)` sorts them into conflicts / edited / new / behind / matched. `conflict_keys` is rebuilt from it, so a conflict ends when both sides match; when the Studio edit was undone (`behind`) the file is planned in. The result goes to `POST /studio` and the list (`EDITED`, `NO FILE`). A scan during which xenon wrote scripts is dropped (`writes`).
 
 **start_pull():** `GET /snapshot` → every LuaSourceContainer under the root instances (first of duplicate keys only) → existing entry: skip if folder/model/data/same hash, skip if `known_hash` equals Studio (file is newer), conflict if Studio and file both changed since `known_hash`; new: keep only if parent key is a root, an entry (not model) or another new script (sets `has_children`), or every missing parent is a plain `Folder` up to a root / disk folder (sets `folder_parents`), else counted Studio-only. Items keep `instance` locally; `strip_instances` drops it before any POST → `POST /pull dry` → plan `{update = TO DISK, create = NEW FILE, conflicts, skip = refused with reason, pull = true}` → review (button "Write to disk"). **apply_pull():** re-reads `Source` now, sorted by depth, batches of 80 → `POST /pull` → `known_hash[key] = checksum(source)` for written ones. Diff page for pull rows is file (old) → Studio (new).
 

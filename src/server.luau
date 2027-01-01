@@ -5,6 +5,7 @@
 --   GET  /snapshot          { version, entries = [{ key, path, class, hash, disabled, folder }] }   no sources
 --   POST /sources {keys}    { [key] = source | model tree | true (folder) }
 --   POST /pull {items}      studio scripts -> files, see src/pull.luau
+--   POST /studio {items}    scripts the plugin sees differ: [{ key, kind = conflict | edited | new, at? }], for /info
 --   POST /team {...}        team mode: base, writes, trash, see src/team.luau
 --   GET  /changes?since=N   { version, resync?, changes = [{ version, kind, entry(+source) }] }
 -- files removed on disk are reported as "remove", the plugin decides. only team mode takes files away (to .xenon/trash)
@@ -12,6 +13,7 @@
 
 -- SERVICES -------------------------
 
+local fs = require("@lune/fs")
 local net = require("@lune/net")
 local serde = require("@lune/serde")
 local task = require("@lune/task")
@@ -43,6 +45,7 @@ local missing = {} -- key -> { entry, scans }: gone from disk, not reported yet
 local team_state = nil -- .xenon/team.json, loaded when a team mode plugin connects
 local locked_cache = {} -- file -> may not be written by team mode (reset by every rescan)
 local plugin_state = nil -- last state a connected plugin reported with its poll (see plugin_info)
+local studio_report = {} -- last POST /studio
 local PLUGIN_TIMEOUT = 10 -- seconds without a poll before the plugin counts as disconnected (plus 2x its poll interval)
 
 -- the plugin polls every `poll` seconds (setting, up to 10) and pauses polling while it applies a big sync
@@ -175,6 +178,31 @@ local function note_plugin(query)
 	end
 end
 
+local function iso(seconds: number?): string?
+	return seconds and datetime.fromUnixTimestamp(seconds):toIsoDate() or nil
+end
+
+-- names for `xenon status`: file, and when each side changed (studio: when the plugin saw it, nil = before it connected)
+local function report_list(conflicts: boolean)
+	local out = {}
+	for _, item in studio_report do
+		if (item.kind == "conflict") ~= conflicts then
+			continue
+		end
+		local entry = current[item.key]
+		local file = entry and entry.file
+		local ok, meta = pcall(fs.metadata, file or "")
+		table.insert(out, {
+			key = item.key,
+			kind = not conflicts and item.kind or nil,
+			file = file and (file:sub(#project.base_dir + 2):gsub("\\", "/")) or nil,
+			disk_changed_at = file and ok and meta.modifiedAt and iso(meta.modifiedAt.unixTimestamp) or nil,
+			studio_changed_at = iso(item.at),
+		})
+	end
+	return out
+end
+
 -- what `xenon status` shows about the studio side. in_sync: studio has every change up to `version`
 local function plugin_info()
 	local state = plugin_state
@@ -191,6 +219,8 @@ local function plugin_info()
 		auto_accept = state.auto_accept,
 		auto_apply = state.auto_apply,
 		conflicts = state.conflicts,
+		conflict_files = report_list(true),
+		studio_only_changes = report_list(false), -- not part of in_sync: studio has every file, it has more
 		place_id = state.place_id,
 		team = state.team,
 		team_busy = state.team_busy,
@@ -285,6 +315,20 @@ local function handle(request)
 		return json(result)
 	end
 
+	if path == "/studio" and request.method == "POST" then
+		local ok, body = pcall(serde.decode, "json", request.body)
+		if not ok or type(body) ~= "table" or type(body.items) ~= "table" then
+			return json({ error = "expected { items = [...] }" }, 400)
+		end
+		studio_report = {}
+		for _, item in body.items do
+			if type(item) == "table" and type(item.key) == "string" and type(item.kind) == "string" then
+				table.insert(studio_report, { key = item.key, kind = item.kind, at = type(item.at) == "number" and item.at or nil })
+			end
+		end
+		return json({ ok = true })
+	end
+
 	if path == "/team" and request.method == "POST" then
 		local ok, body = pcall(serde.decode, "json", request.body)
 		if not ok or type(body) ~= "table" or type(body.place) ~= "number" then
@@ -360,6 +404,7 @@ function server.init(project_file: string)
 	log = {}
 	missing = {}
 	plugin_state = nil
+	studio_report = {}
 	team_state = nil
 	locked_cache = {}
 	session = tostring(os.time()) .. "-" .. tostring(math.random(100000, 999999))

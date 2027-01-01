@@ -183,7 +183,7 @@ xenon plugin --headless --port N        write xenon-headless.rbxm (--out F): con
 xenon update [--check]                  update xenon (rokit) + the Studio plugin to the newest release
 xenon commit "message"                  commit everything + push, on top of teammates' commits, no git pull (--check, --mine)
 xenon status [--port N]                 is xenon running on that port, and for which project folder
-xenon status --json                     same, as JSON for scripts: plugin connected, Auto, in_sync, last sync
+xenon status --json                     same, as JSON for scripts: plugin connected, in_sync, conflict_files, studio_only_changes
 xenon status --wait [--timeout S]       wait until Studio has every file you saved (exit 1 on timeout)
 xenon sourcemap [--watch]               write sourcemap.json for luau-lsp (--output F, --include-non-scripts)
 xenon build                             (source checkout) build Xenon.rbxm + install the plugin

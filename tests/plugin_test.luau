@@ -409,6 +409,89 @@ check("normal: live file", wait_for(function()
 end))
 check("normal: pull button", shows("Pull from Studio"))
 
+-- 1b. edits in studio are found without touching the file, conflicts end by themselves
+local function studio_info()
+	return serde.decode("json", server.handle({ method = "GET", path = "/info", query = {}, body = "" }).body).plugin
+end
+local function only_in_studio(key: string, kind: string)
+	for _, item in studio_info().studio_only_changes or {} do
+		if item.key == key and item.kind == kind then
+			return item
+		end
+	end
+	return nil
+end
+local UTIL = "ServerScriptService/util"
+check("drift: nothing at first", wait_for(function()
+	return studio_info().in_sync
+end) and #studio_info().studio_only_changes == 0 and #studio_info().conflict_files == 0)
+task.wait(2.2) -- one look at studio has passed: from here on the time of an edit is known
+sss:FindFirstChild("util").Source = "return 'studio'"
+check("drift: a studio edit is reported, file untouched", wait_for(function()
+	return only_in_studio(UTIL, "edited") ~= nil
+end))
+local edit = only_in_studio(UTIL, "edited")
+check("drift: file name and both times", edit and edit.file == "src/util.luau" and edit.disk_changed_at ~= nil and edit.studio_changed_at ~= nil)
+check("drift: shown in the plugin", shows("1 only in Studio") and shows("EDITED"))
+check("drift: does not hold up --wait", studio_info().in_sync == true)
+script_in(sss, "ModuleScript", "fresh", "return 'no file'")
+local holder = new("Model")
+holder.Name = "car"
+holder.Parent = sss
+script_in(holder, "ModuleScript", "inside", "return 1")
+check("drift: a script without a file", wait_for(function()
+	return only_in_studio("ServerScriptService/fresh", "new") ~= nil
+end))
+check("drift: a script inside a model is not listed", only_in_studio("ServerScriptService/car/inside", "new") == nil)
+sss:FindFirstChild("fresh").Parent = nil
+holder.Parent = nil
+
+write("src/util.luau", "return 'disk'")
+check("drift: now the file changed too: a conflict with a name", wait_for(function()
+	local info = studio_info()
+	return info.conflicts == 1 and #info.conflict_files == 1 and info.conflict_files[1].file == "src/util.luau"
+end))
+check("drift: conflict has both times, nothing overwritten", studio_info().conflict_files[1].studio_changed_at ~= nil and studio_info().conflict_files[1].disk_changed_at ~= nil and sss:FindFirstChild("util").Source == "return 'studio'" and read("src/util.luau") == "return 'disk'")
+-- made equal by hand in studio. the file does not change, line endings don't count
+write("src/util.luau", "return {\r\n}\r\n")
+task.wait(1)
+sss:FindFirstChild("util").Source = "return {\n}\n"
+check("drift: same code ends the conflict", wait_for(function()
+	local info = studio_info()
+	return info.conflicts == 0 and #info.conflict_files == 0 and info.in_sync and shows("In sync")
+end))
+-- conflict, then the studio edit is undone: the file comes in
+sss:FindFirstChild("util").Source = "return 'again'"
+write("src/util.luau", "return 'newer'")
+check("drift: conflict again", wait_for(function()
+	return studio_info().conflicts == 1
+end))
+sss:FindFirstChild("util").Source = "return {\n}\n"
+check("drift: studio edit undone, the file comes in", wait_for(function()
+	return sss:FindFirstChild("util").Source == "return 'newer'" and studio_info().in_sync
+end))
+-- xenon serve restarts while studio has an edit, Auto on: the edit must survive
+sss:FindFirstChild("util").Source = "return 'kept'"
+click("Auto  OFF")
+server.init(ROOT .. "/default.project.json")
+check("drift: server restart reports it again", wait_for(function()
+	return only_in_studio(UTIL, "edited") ~= nil
+end))
+check("drift: server restart with Auto on keeps the studio edit", sss:FindFirstChild("util").Source == "return 'kept'")
+click("Auto  ON")
+click("Pull from Studio")
+check("drift: pull offers it", wait_for(function()
+	return shows("1 script to write to disk")
+end))
+click("Write to disk")
+check("drift: pulled, nothing left", wait_for(function()
+	return read("src/util.luau") == "return 'kept'" and #studio_info().studio_only_changes == 0
+end))
+write("src/util.luau", "return 1")
+wait_for(function()
+	return sss:FindFirstChild("util").Source == "return 1"
+end)
+
 -- 2. team mode -------------------------
 
 click("Settings")
@@ -460,6 +543,10 @@ write("src/added.luau", "return 'mine'")
 sss:FindFirstChild("added").Source = "return 'theirs'"
 check("team: conflict shown", wait_for(function()
 	return shows("1 to choose") and shows("CONFLICT")
+end))
+check("team: conflict has a name", wait_for(function()
+	local list = studio_info().conflict_files or {}
+	return #list == 1 and list[1].file == "src/added.luau" and list[1].studio_changed_at ~= nil
 end))
 check("team: conflict touches nothing", read("src/added.luau") == "return 'mine'" and sss:FindFirstChild("added").Source == "return 'theirs'")
 check("team: row opens the choice", click("CONFLICT") and shows("Use my file") and shows("edited in Studio and on disk"))

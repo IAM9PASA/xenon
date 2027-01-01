@@ -134,7 +134,10 @@ return function(deps)
 					-- live: studio changed since our last sync -> someone edited it in studio, keep it
 					local last = known_hash[entry.key]
 					if live and last and current ~= last and current ~= entry.hash then
-						table.insert(plan.conflicts, entry)
+						-- the file is what studio had: only studio changed, nothing to bring in (tree.drift reports it)
+						if entry.hash ~= last then
+							table.insert(plan.conflicts, entry)
+						end
 					else
 						table.insert(plan.update, entry)
 					end
@@ -176,6 +179,66 @@ return function(deps)
 				end
 			end
 		end
+	end
+
+	-- scripts that differ from disk, looked up again and again so nobody has to touch the file first.
+	-- scripts: { { key, path, class, hash } } in studio now. disk: key -> entry. roots: set of mapped keys
+	--   conflicts  edited in studio, and the file changed or is gone too
+	--   edited     edited in studio only, the file is what xenon last synced
+	--   new        no file, in a place where "Pull from Studio" would make one
+	--   behind     studio has the old version of a changed file
+	--   matched    same code on both sides. known_hash learns them, so a solved conflict ends here
+	function tree.drift(scripts, disk, known_hash, roots)
+		local out = { conflicts = {}, edited = {}, new = {}, behind = {}, matched = {} }
+		local sorted = table.clone(scripts)
+		table.sort(sorted, function(a, b)
+			if #a.path ~= #b.path then
+				return #a.path < #b.path
+			end
+			return a.key < b.key
+		end)
+		local new_keys = {}
+		local function may_be_file(path): boolean
+			if table.find(path, "_Index") then
+				return false
+			end
+			for i = #path - 1, 1, -1 do
+				local key = table.concat(path, "/", 1, i)
+				if disk[key] then
+					return not disk[key].model
+				elseif roots[key] or new_keys[key] then
+					return true
+				end
+				local inst = tree.find(table.move(path, 1, i, 1, {}))
+				if not inst or inst.ClassName ~= "Folder" then
+					return false
+				end
+			end
+			return false
+		end
+		for _, item in sorted do
+			local entry, last = disk[item.key], known_hash[item.key]
+			if entry then
+				if entry.folder or entry.model or entry.class ~= item.class then
+					continue
+				elseif item.hash == entry.hash then
+					known_hash[item.key] = item.hash
+					table.insert(out.matched, item)
+				elseif last == nil then
+					continue -- never synced: it waits in a review, or the user skipped it
+				elseif item.hash == last then
+					table.insert(out.behind, item)
+				else
+					table.insert(entry.hash == last and out.edited or out.conflicts, item)
+				end
+			elseif last and item.hash ~= last then
+				table.insert(out.conflicts, item)
+			elseif may_be_file(item.path) then
+				new_keys[item.key] = true
+				table.insert(out.new, item)
+			end
+		end
+		return out
 	end
 
 	-- deepest first, so a package folder goes after everything inside it. returns how many went
